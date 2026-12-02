@@ -1,46 +1,1068 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <link rel="icon" href="/favicon.ico" type="image/x-icon">
-    <link rel="stylesheet" href="/libraries/weui/weui.min.css">
-    <link rel="stylesheet" href="/libraries/remixicon/remixicon.css">
-    <link rel="stylesheet" href="/index.css">
-</head>
-<body>
-    <div id="app">
-        <!-- 子页面容器 -->
-        <div id="page-container"></div>
-        <!-- 底部导航栏 -->
-        <div id="tabbar" class="weui-tabbar">
-            <a href="javascript:;" class="weui-tabbar__item weui-bar__item_on" data-page="schedule">
-                <div class="weui-tabbar__icon">
-                    <i class="ri-calendar-line"></i>
-                </div>
-                <p class="weui-tabbar__label" data-i18n="schedule">课程</p>
-            </a>
-            <a href="javascript:;" class="weui-tabbar__item" data-page="mine">
-                <div class="weui-tabbar__icon">
-                    <i class="ri-user-line"></i>
-                </div>
-                <p class="weui-tabbar__label" data-i18n="mine">我的</p>
-            </a>
-            <a href="javascript:;" class="weui-tabbar__item" data-page="settings">
-                <div class="weui-tabbar__icon">
-                    <i class="ri-settings-line"></i>
-                </div>
-                <p class="weui-tabbar__label" data-i18n="settings">设置</p>
-            </a>
-        </div>
-    </div>
-    <div id="xykcb-overlay-layer" class="xykcb-layer xykcb-overlay-layer">
-        <div id="overlay" class="overlay"></div>
-    </div>
-    <div id="xykcb-mask-layer" class="xykcb-layer xykcb-mask-layer"></div>
-    <div id="xykcb-popup-layer" class="xykcb-layer xykcb-popup-layer"></div>
-    <div id="xykcb-toast-layer" class="xykcb-layer xykcb-toast-layer"></div>
-    <script type="module" src="/assets/init/init.js"></script>
-    <script type="module" src="/index.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="dns-prefetch" href="https://xykcb-server.pylin.cn" />
+    <link rel="preconnect" href="https://xykcb-server.pylin.cn" crossorigin />
+    <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+    <title>小雨课程表</title>
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var scope = '__guest__';
+          var common = {};
+          var commonRaw = localStorage.getItem('xykcb:common');
+          if (commonRaw) {
+            var commonParsed = JSON.parse(commonRaw);
+            if (commonParsed && typeof commonParsed === 'object') {
+              common = commonParsed;
+              var authParsed = commonParsed.auth;
+              if (
+                authParsed &&
+                typeof authParsed.activeAccountId === 'string' &&
+                authParsed.activeAccountId.trim()
+              ) {
+                scope = authParsed.activeAccountId.trim();
+              }
+            }
+          }
+
+          var settings = {};
+          var accountChunk = null;
+          if (scope === '__guest__') {
+            accountChunk = common.guest;
+          } else {
+            var accountRaw = localStorage.getItem('xykcb:account:' + scope);
+            if (accountRaw) {
+              accountChunk = JSON.parse(accountRaw);
+            }
+          }
+          if (
+            accountChunk &&
+            typeof accountChunk === 'object' &&
+            accountChunk.settings &&
+            typeof accountChunk.settings === 'object'
+          ) {
+            settings = accountChunk.settings;
+          }
+
+          var theme = typeof settings.theme === 'string' ? settings.theme : 'system';
+          var isDark =
+            theme === 'dark' ||
+            (theme === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          root.dataset.theme = isDark ? 'dark' : 'light';
+          root.dataset.themeMode =
+            theme === 'light' || theme === 'dark' || theme === 'system' ? theme : 'system';
+
+          var brandMap = {
+            freedomOrange: '#f97316',
+            vividYellow: '#ffc107',
+            appleGreen: '#34c759',
+            distantCyan: '#06b6d4',
+            iceBlue: '#3b82f6',
+            dreamyPurple: '#9b6dff',
+            sheerPink: '#ec4899',
+          };
+          var color = typeof settings.color === 'string' ? settings.color : 'appleGreen';
+          if (!brandMap[color]) color = 'appleGreen';
+          root.dataset.brand = color;
+          root.style.setProperty('--brand', brandMap[color]);
+
+          var lang = typeof settings.language === 'string' ? settings.language : 'zh-cn';
+          var lowerLang = lang.trim().replace('_', '-').toLowerCase();
+          var appLang = 'zh-cn';
+          if (lowerLang === 'en' || lowerLang.indexOf('en-') === 0) appLang = 'en';
+          else if (lowerLang === 'fr' || lowerLang.indexOf('fr-') === 0) appLang = 'fr';
+          else if (lowerLang === 'ru' || lowerLang.indexOf('ru-') === 0) appLang = 'ru';
+          else if (lowerLang === 'es' || lowerLang.indexOf('es-') === 0) appLang = 'es';
+          else if (lowerLang === 'ar' || lowerLang.indexOf('ar-') === 0) appLang = 'ar';
+          var bcp47 = appLang === 'zh-cn' ? 'zh-CN' : appLang;
+          var isAr = appLang === 'ar';
+          root.lang = bcp47;
+          root.dir = isAr ? 'rtl' : 'ltr';
+          document.title = isAr ? 'جدول شياو يو' : (appLang === 'zh-cn' ? '小雨课程表' : 'Xiaoyu Schedule');
+
+          window.__XYKCB_BOOT__ = {
+            scope: scope,
+            chunk: accountChunk,
+            lang: appLang,
+            isEn: appLang !== 'zh-cn',
+          };
+        } catch (e) {}
+      })();
+    </script>
+    <style id="boot-shell-style">
+      :root {
+        --safe-top: var(--xykcb-inset-top, env(safe-area-inset-top, 0px));
+        --safe-bottom: var(--xykcb-inset-bottom, env(safe-area-inset-bottom, 0px));
+        --safe-left: var(--xykcb-inset-left, env(safe-area-inset-left, 0px));
+        --safe-right: var(--xykcb-inset-right, env(safe-area-inset-right, 0px));
+        --ime-height: var(--xykcb-ime-height, 0px);
+        --b-bg: #ffffff;
+        --b-t1: #111827;
+        --b-t2: #4b5563;
+        --b-t3: #6b7280;
+        --b-bd: rgba(15, 23, 42, 0.085);
+        --b-gl: rgba(15, 23, 42, 0.06);
+        --b-hover: rgba(15, 23, 42, 0.04);
+        --b-on-brand: #ffffff;
+      }
+      html[data-theme="dark"] {
+        --b-bg: #000000;
+        --b-t1: #ffffff;
+        --b-t2: #c9d1dc;
+        --b-t3: #9aa4b4;
+        --b-bd: rgba(255, 255, 255, 0.11);
+        --b-gl: rgba(255, 255, 255, 0.075);
+        --b-hover: rgba(255, 255, 255, 0.065);
+      }
+      html[data-brand="vividYellow"] {
+        --b-on-brand: #1c1917;
+      }
+      *, *::before, *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html, body, #app {
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        background: var(--b-bg);
+        color: var(--b-t1);
+        font-family: "DingTalk-JinBuTi", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      @keyframes b-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(350%); }
+      }
+      #boot-shell-root {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: var(--b-bg);
+        opacity: 1;
+        transition: opacity 0.18s ease-out;
+      }
+      #boot-shell-root:empty {
+        display: none;
+      }
+      #boot-shell-root.is-leaving {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .boot-shell {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        background: var(--b-bg);
+      }
+      .boot-rail {
+        display: none;
+        width: calc(72px + var(--safe-left));
+        flex-shrink: 0;
+        border-inline-end: 1px solid var(--b-bd);
+      }
+      .boot-side {
+        display: none;
+        width: 312px;
+        flex-shrink: 0;
+        border-inline-start: 1px solid var(--b-bd);
+        flex-direction: column;
+      }
+      .boot-side-head {
+        min-height: calc(60px + var(--safe-top));
+        padding-block: var(--safe-top) 0;
+        padding-inline: 20px calc(20px + var(--safe-right));
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid var(--b-bd);
+        flex-shrink: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .boot-main {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .boot-bar {
+        height: calc(48px + var(--safe-top));
+        padding: var(--safe-top) calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left));
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .boot-pill {
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--b-bd);
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--b-t1);
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+        max-width: 55%;
+        overflow: hidden;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-pill-lbl {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .boot-caret {
+        width: 14px;
+        height: 14px;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .boot-div {
+        position: relative;
+        height: 1px;
+        background: var(--b-bd);
+        flex-shrink: 0;
+      }
+      .boot-progress {
+        position: absolute;
+        inset: -1px 0 auto 0;
+        height: 2px;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      .boot-progress::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 42%;
+        background: linear-gradient(90deg, transparent 0%, var(--brand) 38%, var(--brand) 62%, transparent 100%);
+        animation: b-slide 1.25s ease-in-out infinite;
+      }
+      .boot-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        display: flex;
+        flex-direction: column;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      .boot-body::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+      }
+      .boot-grid-wrap {
+        flex: 1 0 auto;
+        min-height: 455px;
+        display: flex;
+        flex-direction: column;
+      }
+      .boot-days {
+        height: 46px;
+        display: grid;
+        grid-template-columns: 44px repeat(var(--b-cols, 7), minmax(0, 1fr));
+        border-bottom: 1px solid var(--b-bd);
+        flex-shrink: 0;
+      }
+      .boot-gutter-h {
+        display: grid;
+        place-items: center;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--b-t2);
+        border-inline-end: 1px solid var(--b-gl);
+      }
+      .boot-day-h {
+        height: 100%;
+        padding: 0 2px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        border-inline-end: 1px solid var(--b-gl);
+      }
+      .boot-day-h:last-child { border-inline-end: 0; }
+      .boot-day-h.today {
+        background: var(--brand);
+        border-inline-end-color: transparent;
+      }
+      .boot-day-n { font-size: 12px; font-weight: 500; color: var(--b-t1); line-height: 1.15; }
+      .boot-day-d { font-size: 11px; color: var(--b-t3); line-height: 1.15; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+      .boot-day-h.today .boot-day-n { color: var(--b-on-brand); font-weight: 600; }
+      .boot-day-h.today .boot-day-d { color: var(--b-on-brand); opacity: 0.88; font-weight: 500; }
+      .boot-grid {
+        position: relative;
+        flex: 1;
+        min-height: 360px;
+        display: grid;
+        grid-template-columns: 44px repeat(var(--b-cols, 7), minmax(0, 1fr));
+        grid-template-rows: repeat(var(--b-rows, 10), minmax(42px, 1fr));
+      }
+      .boot-slot {
+        grid-column: 1;
+        border-inline-end: 1px solid var(--b-gl);
+        border-bottom: 1px solid var(--b-gl);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        padding: 2px;
+        min-height: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-slot.last { border-bottom: 0; }
+      .boot-slot-n { font-size: 11px; font-weight: 600; color: var(--b-t2); line-height: 1.1; }
+      .boot-slot-t { font-size: 9px; color: var(--b-t3); line-height: 1.05; direction: ltr; unicode-bidi: isolate; }
+      .boot-slot-n + .boot-slot-t { margin-top: 3px; }
+      .boot-bg {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 44px;
+        inset-inline-end: 0;
+        display: grid;
+        grid-template-columns: repeat(var(--b-cols, 7), minmax(0, 1fr));
+        grid-template-rows: repeat(var(--b-rows, 10), minmax(42px, 1fr));
+        pointer-events: none;
+      }
+      .boot-bg-c {
+        border-inline-end: 1px solid var(--b-gl);
+        border-bottom: 1px solid var(--b-gl);
+      }
+      .boot-bg-c.c-last { border-inline-end: 0; }
+      .boot-bg-c.r-last { border-bottom: 0; }
+      .no-lines .boot-days { border-bottom-color: transparent; }
+      .no-lines .boot-gutter-h,
+      .no-lines .boot-day-h,
+      .no-lines .boot-slot,
+      .no-lines .boot-bg-c { border-color: transparent; }
+      .boot-card {
+        position: relative;
+        z-index: 3;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        border-radius: 0;
+        border: 0;
+        border-inline-start: 3px solid var(--bc-a);
+        background: var(--bc-bg);
+        color: var(--bc-ink);
+        padding-block: 7px 6px;
+        padding-inline: 9px 6px;
+        --course-name-gap: 6px;
+        --course-meta-gap: 4px;
+        --course-room-min-h: 12.6px;
+        container-type: size;
+        container-name: boot-card;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: flex-start;
+        gap: 0;
+        overflow: hidden;
+        text-align: start;
+      }
+      .boot-card.with-lines {
+        box-shadow: inset 0 -1px 0 var(--b-gl), inset -1px 0 0 var(--b-gl);
+      }
+      [dir="rtl"] .boot-card.with-lines {
+        box-shadow: inset 0 -1px 0 var(--b-gl), inset 1px 0 0 var(--b-gl);
+      }
+      .boot-cn {
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.28;
+        color: var(--bc-ink);
+        flex-shrink: 0;
+        display: -webkit-box;
+        -webkit-line-clamp: 1;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .boot-cr {
+        font-size: 10.5px;
+        font-weight: 500;
+        color: var(--bc-ink);
+        opacity: 0.78;
+        line-height: 1.2;
+        flex-shrink: 0;
+        display: -webkit-box;
+        -webkit-line-clamp: 1;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-ct {
+        font-size: 10px;
+        color: var(--bc-ink);
+        opacity: 0.72;
+        line-height: 1.15;
+        flex-shrink: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+      .boot-cn + .boot-cr,
+      .boot-cn + .boot-ct {
+        margin-top: var(--course-name-gap);
+      }
+      .boot-cr + .boot-ct {
+        margin-top: var(--course-meta-gap);
+      }
+      @container boot-card (min-height: 68px) {
+        .boot-cn {
+          min-height: calc(2 * 1.28em);
+          -webkit-line-clamp: 2;
+        }
+        .boot-cr {
+          min-height: var(--course-room-min-h);
+        }
+        .boot-cn + .boot-ct {
+          margin-top: calc(var(--course-name-gap) + var(--course-room-min-h) + var(--course-meta-gap));
+        }
+      }
+      @container boot-card (min-height: 96px) {
+        .boot-cn {
+          min-height: calc(3 * 1.28em);
+          -webkit-line-clamp: 3;
+        }
+        .boot-cr {
+          -webkit-line-clamp: 2;
+        }
+      }
+      .boot-ov {
+        position: absolute;
+        top: 0;
+        inset-inline-end: 0;
+        width: 26px;
+        height: 26px;
+        pointer-events: none;
+        z-index: 2;
+      }
+      .boot-ov::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: color-mix(in srgb, var(--bc-a) 32%, var(--bc-ink));
+        clip-path: polygon(0 0, 100% 0, 100% 100%);
+      }
+      [dir="rtl"] .boot-ov::before {
+        clip-path: polygon(0 0, 100% 0, 0 100%);
+      }
+      .boot-ov-num {
+        position: absolute;
+        top: 2px;
+        inset-inline-end: 3.5px;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+        color: #ffffff;
+        text-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.16);
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-ov.is-two-digit {
+        width: 28px;
+        height: 28px;
+      }
+      .boot-ov.is-two-digit .boot-ov-num {
+        top: 2px;
+        inset-inline-end: 2px;
+        font-size: 9px;
+      }
+      html[data-theme="dark"] .boot-ov::before {
+        background: var(--bc-a);
+      }
+      html[data-theme="dark"] .boot-ov-num {
+        color: #0f172a;
+        text-shadow: none;
+      }
+      .boot-week-bar {
+        height: 49px;
+        border-top: 1px solid var(--b-bd);
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .boot-week-bound {
+        flex-shrink: 0;
+        padding: 0 2px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--b-t3);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-day-nav {
+        height: 51px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--b-bd);
+        font-size: 13.5px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-day-row {
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--b-bd);
+        border-inline-start: 3px solid var(--bc-a, var(--b-bd));
+        background: var(--bc-bg, transparent);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .boot-day-row-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--bc-ink, var(--b-t1));
+      }
+      .boot-day-row-meta {
+        font-size: 12.5px;
+        color: var(--b-t2);
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-sem-row {
+        padding: 13px 20px;
+        border-bottom: 1px solid var(--b-bd);
+        border-inline-start: 3px solid var(--bc-a, var(--b-bd));
+        background: transparent;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .boot-sem-row-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--b-t1);
+      }
+      .boot-sem-row-meta {
+        font-size: 12px;
+        color: var(--b-t2);
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-empty {
+        flex: 1;
+        min-height: 220px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-size: 13.5px;
+        color: var(--b-t2);
+      }
+      .tone-emerald { --bc-a: #10b981; --bc-bg: rgba(16,185,129,0.10); --bc-ink: #065f46; }
+      .tone-blue    { --bc-a: #3b82f6; --bc-bg: rgba(59,130,246,0.10); --bc-ink: #1e40af; }
+      .tone-violet  { --bc-a: #8b5cf6; --bc-bg: rgba(139,92,246,0.10); --bc-ink: #5b21b6; }
+      .tone-amber   { --bc-a: #f59e0b; --bc-bg: rgba(245,158,11,0.11); --bc-ink: #92400e; }
+      .tone-rose    { --bc-a: #f43f5e; --bc-bg: rgba(244,63,94,0.09);  --bc-ink: #9f1239; }
+      .tone-cyan    { --bc-a: #06b6d4; --bc-bg: rgba(6,182,212,0.10);  --bc-ink: #155e75; }
+      .tone-indigo  { --bc-a: #6366f1; --bc-bg: rgba(99,102,241,0.10); --bc-ink: #3730a3; }
+      .tone-teal    { --bc-a: #14b8a6; --bc-bg: rgba(20,184,166,0.10); --bc-ink: #115e59; }
+      .tone-orange  { --bc-a: #f97316; --bc-bg: rgba(249,115,22,0.10); --bc-ink: #9a3412; }
+      .tone-lime    { --bc-a: #84cc16; --bc-bg: rgba(132,204,22,0.11); --bc-ink: #3f6212; }
+      .tone-couple  { --bc-a: #ec4899; --bc-bg: rgba(236,72,153,0.10); --bc-ink: #9d174d; }
+      html[data-theme="dark"] .tone-emerald { --bc-a: #34d399; --bc-bg: rgba(16,185,129,0.20); --bc-ink: #d1fae5; }
+      html[data-theme="dark"] .tone-blue    { --bc-a: #60a5fa; --bc-bg: rgba(59,130,246,0.20); --bc-ink: #dbeafe; }
+      html[data-theme="dark"] .tone-violet  { --bc-a: #a78bfa; --bc-bg: rgba(139,92,246,0.20); --bc-ink: #ede9fe; }
+      html[data-theme="dark"] .tone-amber   { --bc-a: #fbbf24; --bc-bg: rgba(245,158,11,0.20); --bc-ink: #fef3c7; }
+      html[data-theme="dark"] .tone-rose    { --bc-a: #fb7185; --bc-bg: rgba(244,63,94,0.20);  --bc-ink: #ffe4e6; }
+      html[data-theme="dark"] .tone-cyan    { --bc-a: #22d3ee; --bc-bg: rgba(6,182,212,0.20);  --bc-ink: #cffafe; }
+      html[data-theme="dark"] .tone-indigo  { --bc-a: #818cf8; --bc-bg: rgba(99,102,241,0.20); --bc-ink: #e0e7ff; }
+      html[data-theme="dark"] .tone-teal    { --bc-a: #2dd4bf; --bc-bg: rgba(20,184,166,0.20); --bc-ink: #ccfbf1; }
+      html[data-theme="dark"] .tone-orange  { --bc-a: #fb923c; --bc-bg: rgba(249,115,22,0.20); --bc-ink: #ffedd5; }
+      html[data-theme="dark"] .tone-lime    { --bc-a: #a3e635; --bc-bg: rgba(132,204,22,0.20); --bc-ink: #ecfccb; }
+      html[data-theme="dark"] .tone-couple  { --bc-a: #f472b6; --bc-bg: rgba(236,72,153,0.21); --bc-ink: #fce7f3; }
+      @media (min-width: 600px) {
+        .boot-rail { display: block; }
+      }
+      @media (min-width: 1024px) {
+        .boot-side { display: flex; }
+      }
+      @media (max-width: 599px) {
+        .boot-bar {
+          height: calc(46px + var(--safe-top));
+          padding: var(--safe-top) calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
+          gap: 6px;
+        }
+        .boot-grid-wrap { min-height: 453px; }
+        .boot-days, .boot-grid { grid-template-columns: 36px repeat(var(--b-cols, 7), minmax(0, 1fr)); }
+        .boot-bg { inset-inline-start: 36px; }
+        .boot-day-n { font-size: 11px; }
+        .boot-day-d { font-size: 10px; }
+        .boot-slot { padding: 2px 1px; }
+        .boot-slot-t { font-size: 8.5px; }
+        .boot-card {
+          border-inline-start-width: 2.5px;
+          padding-block: 5px;
+          padding-inline: 6px 4px;
+          --course-name-gap: 4px;
+          --course-meta-gap: 3px;
+          --course-room-min-h: 11.4px;
+        }
+        .boot-cn { font-size: 10.5px; }
+        .boot-cr, .boot-ct { font-size: 9.5px; }
+        @container boot-card (min-height: 82px) {
+          .boot-cn {
+            min-height: calc(3 * 1.28em);
+            -webkit-line-clamp: 3;
+          }
+          .boot-cr {
+            -webkit-line-clamp: 2;
+          }
+        }
+        .boot-ov { width: 21px; height: 21px; }
+        .boot-ov-num { top: 1.5px; inset-inline-end: 2.5px; font-size: 9px; }
+        .boot-ov.is-two-digit { width: 24px; height: 24px; }
+        .boot-ov.is-two-digit .boot-ov-num { top: 1.5px; inset-inline-end: 1.5px; font-size: 8px; }
+        .boot-week-bar {
+          height: 47px;
+          padding: 0 12px;
+          gap: 6px;
+        }
+        .boot-week-bound { font-size: 11px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-shell-root { transition: none; }
+        .boot-progress::before { animation: none; width: 100%; opacity: 0.65; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="boot-shell-root"></div>
+    <script>
+      (function () {
+        var boot = window.__XYKCB_BOOT__;
+        try { delete window.__XYKCB_BOOT__; } catch (e) { window.__XYKCB_BOOT__ = undefined; }
+        if (!boot || !boot.scope || boot.scope === '__guest__' || !boot.chunk) return;
+        var path = location.pathname || '/';
+        if (path !== '/' && path !== '/schedule') return;
+        var root = document.getElementById('boot-shell-root');
+        if (!root || root.firstChild) return;
+
+        var chunk = boot.chunk;
+        var langKey = boot.lang || (boot.isEn ? 'en' : 'zh-cn');
+        var BOOT_I18N = {
+          'zh-cn': {
+            viewDay: '日视图', viewSem: '学期视图', viewWeek: '周视图',
+            selectTerm: '选择学期', allWeeks: '全部周次', week: function (n) { return '第' + n + '周'; },
+            days: ['周一','周二','周三','周四','周五','周六','周日'],
+            loading: '正在加载课表…', noToday: '当天没有安排课程', noTerm: '本学期暂无已排课程',
+            sec: '节次', secRange: function (s) { return s + ' 节'; }, detail: '课程详情'
+          },
+          en: {
+            viewDay: 'Day', viewSem: 'Term', viewWeek: 'Week',
+            selectTerm: 'Select Term', allWeeks: 'All Weeks', week: function (n) { return 'Week ' + n; },
+            days: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+            loading: 'Loading schedule…', noToday: 'No classes scheduled today', noTerm: 'No scheduled classes this term',
+            sec: 'Period', secRange: function (s) { return 'Per. ' + s; }, detail: 'Course Details'
+          },
+          fr: {
+            viewDay: 'Jour', viewSem: 'Semestre', viewWeek: 'Semaine',
+            selectTerm: 'Choisir le semestre', allWeeks: 'Toutes les semaines', week: function (n) { return 'Semaine ' + n; },
+            days: ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'],
+            loading: 'Chargement de l\'emploi du temps…', noToday: 'Aucun cours prévu aujourd\'hui', noTerm: 'Aucun cours planifié ce semestre',
+            sec: 'Créneau', secRange: function (s) { return 'Cr. ' + s; }, detail: 'Détails du cours'
+          },
+          ru: {
+            viewDay: 'День', viewSem: 'Семестр', viewWeek: 'Неделя',
+            selectTerm: 'Выбор семестра', allWeeks: 'Все недели', week: function (n) { return n + '-я неделя'; },
+            days: ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],
+            loading: 'Загрузка расписания…', noToday: 'На этот день занятий нет', noTerm: 'В этом семестре занятий нет',
+            sec: 'Занятие', secRange: function (s) { return 'Зан. ' + s; }, detail: 'О дисциплине'
+          },
+          es: {
+            viewDay: 'Día', viewSem: 'Periodo', viewWeek: 'Semana',
+            selectTerm: 'Seleccionar periodo', allWeeks: 'Todas las semanas', week: function (n) { return 'Semana ' + n; },
+            days: ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'],
+            loading: 'Cargando horario…', noToday: 'No tienes clases hoy', noTerm: 'No hay clases programadas en este periodo',
+            sec: 'Hora', secRange: function (s) { return 'H. ' + s; }, detail: 'Detalle de clase'
+          },
+          ar: {
+            viewDay: 'يومي', viewSem: 'فصلي', viewWeek: 'أسبوعي',
+            selectTerm: 'اختر الفصل', allWeeks: 'كل الأسابيع', week: function (n) { return 'الأسبوع ' + n; },
+            days: ['إثنين','ثلاثاء','أربعاء','خميس','جمعة','سبت','أحد'],
+            loading: 'جارٍ تحميل الجدول…', noToday: 'لا توجد محاضرات مجدولة اليوم', noTerm: 'لا توجد محاضرات مجدولة هذا الفصل',
+            sec: 'الحصة', secRange: function (s) { return 'ح ' + s; }, detail: 'تفاصيل المقرر'
+          }
+        };
+        var bi = BOOT_I18N[langKey] || BOOT_I18N['zh-cn'];
+        var TONES = ['emerald','blue','violet','amber','rose','cyan','indigo','teal','orange','lime'];
+
+        function el(tag, cls, txt) {
+          var node = document.createElement(tag);
+          if (cls) node.className = cls;
+          if (txt !== undefined && txt !== null) node.textContent = String(txt);
+          return node;
+        }
+
+        function parseDt(str) {
+          if (!str || typeof str !== 'string') return null;
+          var m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+          if (!m) return null;
+          return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        }
+
+        function fmtYmd(d) {
+          var y = d.getFullYear();
+          var m = String(d.getMonth() + 1);
+          var day = String(d.getDate());
+          return y + '-' + (m.length < 2 ? '0' + m : m) + '-' + (day.length < 2 ? '0' + day : day);
+        }
+
+        function deriveFallbackSnapshot() {
+          var settings = chunk.settings && typeof chunk.settings === 'object' ? chunk.settings : {};
+          var view = chunk.scheduleView === 'dayView' || chunk.scheduleView === 'semesterView' ? chunk.scheduleView : 'weekView';
+          var data = null;
+          var prefTerm = '';
+          if (chunk.scheduleCache && chunk.scheduleCache.data) {
+            data = chunk.scheduleCache.data;
+            prefTerm = chunk.scheduleCache.selectedTermId || '';
+          } else if (chunk.localTerms && Array.isArray(chunk.localTerms.terms) && chunk.localTerms.terms.length) {
+            data = {
+              currentTermId: chunk.localTerms.currentTermId,
+              terms: chunk.localTerms.terms,
+              courses: [],
+            };
+            prefTerm = chunk.localTerms.currentTermId || '';
+          }
+          if (!data || !Array.isArray(data.terms) || !data.terms.length) return null;
+          var termId = prefTerm || data.activeTermId || data.currentTermId || data.terms[0].termId || '';
+          var termCfg = null;
+          for (var i = 0; i < data.terms.length; i++) {
+            if (data.terms[i].termId === termId) { termCfg = data.terms[i]; break; }
+          }
+          if (!termCfg) termCfg = data.terms[0];
+          var termName = termCfg.name || termId;
+          if (Array.isArray(data.availableTerms)) {
+            for (var j = 0; j < data.availableTerms.length; j++) {
+              if (data.availableTerms[j].termId === termId && data.availableTerms[j].name) {
+                termName = data.availableTerms[j].name;
+                break;
+              }
+            }
+          }
+          var slots = Array.isArray(termCfg.timeSlots) && termCfg.timeSlots.length ? termCfg.timeSlots : [];
+          var useLarge = settings.largeSection !== false;
+          var rows = [];
+          if (useLarge && Array.isArray(termCfg.mergeableSections) && termCfg.mergeableSections.length && slots.length) {
+            var slotMap = {};
+            for (var sm = 0; sm < slots.length; sm++) slotMap[slots[sm].section] = slots[sm];
+            for (var ms = 0; ms < termCfg.mergeableSections.length; ms++) {
+              var parts = String(termCfg.mergeableSections[ms] || '').split('-');
+              var secs = [];
+              for (var pt = 0; pt < parts.length; pt++) {
+                var num = Number(parts[pt]);
+                if (num > 0) secs.push(num);
+              }
+              if (!secs.length) continue;
+              if (secs.length === 2 && secs[1] > secs[0]) {
+                var expanded = [];
+                for (var ex = secs[0]; ex <= secs[1]; ex++) expanded.push(ex);
+                secs = expanded;
+              }
+              var firstSlot = slotMap[secs[0]];
+              var lastSlot = slotMap[secs[secs.length - 1]];
+              rows.push({
+                lb: String(rows.length + 1),
+                st: firstSlot ? firstSlot.start || '' : '',
+                et: lastSlot ? lastSlot.end || '' : '',
+                secs: secs,
+              });
+            }
+          }
+          if (!rows.length && slots.length) {
+            for (var s = 0; s < slots.length; s++) {
+              rows.push({
+                lb: String(slots[s].section),
+                st: slots[s].start || '',
+                et: slots[s].end || '',
+                secs: [slots[s].section],
+              });
+            }
+          } else if (!rows.length) {
+            for (var r = 1; r <= (useLarge ? 5 : 10); r++) rows.push({ lb: String(r), secs: [r] });
+          }
+          var rawCourses = Array.isArray(data.courses) ? data.courses : [];
+          var courses = [];
+          var toneMap = {};
+          var toneIdx = 0;
+          for (var c = 0; c < rawCourses.length; c++) {
+            var item = rawCourses[c];
+            if (!item || (termId && item.termId && item.termId !== termId)) continue;
+            var name = item.name || '';
+            if (!toneMap[name]) {
+              toneMap[name] = TONES[toneIdx % TONES.length];
+              toneIdx++;
+            }
+            courses.push({
+              n: name,
+              l: item.location || '',
+              t: item.teacher || '',
+              d: Number(item.weekday) || 1,
+              s: Array.isArray(item.sections) ? item.sections : [],
+              w: Array.isArray(item.weeks) ? item.weeks : [],
+              c: toneMap[name],
+            });
+          }
+          return {
+            v: 1,
+            termId: termId,
+            termName: termName,
+            startDate: termCfg.startDate || '',
+            totalWeeks: Math.max(1, Number(termCfg.totalWeeks) || 20),
+            view: view,
+            selectedWeek: 1,
+            showWeekend: settings.showWeekend !== false,
+            showGridLines: settings.showGridLines !== false,
+            showSectionTime: settings.showSectionTime !== false,
+            showTeacher: settings.showTeacher !== false,
+            largeSection: useLarge,
+            rows: rows,
+            courses: courses,
+          };
+        }
+
+        try {
+          var snap = chunk.bootSnapshot && chunk.bootSnapshot.v === 1 ? chunk.bootSnapshot : deriveFallbackSnapshot();
+          var shell = el('div', 'boot-shell');
+          shell.appendChild(el('div', 'boot-rail'));
+
+          var main = el('div', 'boot-main');
+          var bar = el('header', 'boot-bar');
+          var today = new Date();
+          var todayYmd = fmtYmd(today);
+          var totalWeeks = snap ? Math.max(1, Number(snap.totalWeeks) || 20) : 20;
+          var startDt = snap ? parseDt(snap.startDate) : null;
+          var curWeek = 0;
+          if (startDt) {
+            var utcToday = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+            var utcStart = Date.UTC(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
+            var diffDays = Math.floor((utcToday - utcStart) / 86400000);
+            if (diffDays >= 0) {
+              var w = Math.floor(diffDays / 7) + 1;
+              if (w >= 1 && w <= totalWeeks) curWeek = w;
+            }
+          }
+          var displayWeek = snap && snap.selectedWeek === 'all'
+            ? 'all'
+            : (curWeek || (snap && Number(snap.selectedWeek)) || 1);
+
+          var viewMode = snap ? snap.view : 'weekView';
+          var viewTxt = viewMode === 'dayView'
+            ? bi.viewDay
+            : (viewMode === 'semesterView' ? bi.viewSem : bi.viewWeek);
+          function addPill(text) {
+            var pill = el('span', 'boot-pill');
+            pill.appendChild(el('span', 'boot-pill-lbl', text));
+            var caret = el('span', 'boot-caret');
+            caret.setAttribute('aria-hidden', 'true');
+            pill.appendChild(caret);
+            bar.appendChild(pill);
+          }
+          addPill(snap && snap.termName ? snap.termName : bi.selectTerm);
+          addPill(viewTxt);
+          if (viewMode === 'weekView') {
+            var wkTxt = displayWeek === 'all' ? bi.allWeeks : bi.week(displayWeek);
+            addPill(wkTxt);
+          }
+          main.appendChild(bar);
+
+          var divWrap = el('div', 'boot-div');
+          divWrap.appendChild(el('div', 'boot-progress'));
+          main.appendChild(divWrap);
+
+          var body = el('div', 'boot-body');
+          var weekdayNames = bi.days;
+
+          if (!snap) {
+            body.appendChild(el('div', 'boot-empty', bi.loading));
+          } else if (snap.view === 'dayView') {
+            var dayNum = today.getDay() === 0 ? 7 : today.getDay();
+            var wkTag = curWeek ? ' · ' + bi.week(curWeek) : '';
+            body.appendChild(el('div', 'boot-day-nav', todayYmd + '  ' + weekdayNames[dayNum - 1] + wkTag));
+            var dayList = [];
+            for (var i = 0; i < snap.courses.length; i++) {
+              var dc = snap.courses[i];
+              if (dc.d === dayNum && (!curWeek || dc.w.indexOf(curWeek) !== -1)) dayList.push(dc);
+            }
+            if (!dayList.length) {
+              body.appendChild(el('div', 'boot-empty', bi.noToday));
+            } else {
+              for (var j = 0; j < dayList.length; j++) {
+                var item = dayList[j];
+                var row = el('div', 'boot-day-row tone-' + (item.c || 'emerald'));
+                row.appendChild(el('div', 'boot-day-row-title', item.n));
+                var secs = item.s && item.s.length ? item.s[0] + (item.s.length > 1 ? '-' + item.s[item.s.length - 1] : '') : '';
+                var meta = (secs ? bi.secRange(secs) : '') + (item.l ? ' · ' + item.l : '') + (item.t ? ' · ' + item.t : '');
+                row.appendChild(el('div', 'boot-day-row-meta', meta));
+                body.appendChild(row);
+              }
+            }
+          } else if (snap.view === 'semesterView') {
+            if (!snap.courses.length) {
+              body.appendChild(el('div', 'boot-empty', bi.noTerm));
+            } else {
+              var seenNames = {};
+              for (var k = 0; k < snap.courses.length; k++) {
+                var sc = snap.courses[k];
+                var key = (sc.p || 0) + ':' + sc.n;
+                if (seenNames[key]) continue;
+                seenNames[key] = true;
+                var srow = el('div', 'boot-sem-row tone-' + (sc.c || 'emerald'));
+                srow.appendChild(el('div', 'boot-sem-row-title', sc.n));
+                var smeta = weekdayNames[(sc.d || 1) - 1] + (sc.l ? ' · ' + sc.l : '') + (snap.showTeacher && sc.t ? ' · ' + sc.t : '');
+                srow.appendChild(el('div', 'boot-sem-row-meta', smeta));
+                body.appendChild(srow);
+              }
+            }
+          } else {
+            var cols = snap.showWeekend ? 7 : 5;
+            var rows = snap.rows && snap.rows.length ? snap.rows : [];
+            if (!rows.length) {
+              for (var rIdx = 1; rIdx <= (snap.largeSection ? 5 : 10); rIdx++) {
+                rows.push({ lb: String(rIdx), secs: [rIdx] });
+              }
+            }
+            var showLines = snap.showGridLines !== false;
+            var wrap = el('div', 'boot-grid-wrap' + (!showLines ? ' no-lines' : ''));
+            wrap.style.setProperty('--b-cols', String(cols));
+            wrap.style.setProperty('--b-rows', String(rows.length));
+
+            var daysRow = el('div', 'boot-days');
+            daysRow.appendChild(el('div', 'boot-gutter-h', bi.sec));
+            var dateWeek = typeof displayWeek === 'number' ? displayWeek : (curWeek || 1);
+            for (var dIdx = 0; dIdx < cols; dIdx++) {
+              var dCell = el('div', 'boot-day-h');
+              var dDate = '';
+              if (startDt) {
+                var cellDt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + (dateWeek - 1) * 7 + dIdx);
+                dDate = (cellDt.getMonth() + 1) + '.' + cellDt.getDate();
+                if (fmtYmd(cellDt) === todayYmd) dCell.className += ' today';
+              }
+              dCell.appendChild(el('span', 'boot-day-n', weekdayNames[dIdx]));
+              if (dDate) dCell.appendChild(el('span', 'boot-day-d', dDate));
+              daysRow.appendChild(dCell);
+            }
+            wrap.appendChild(daysRow);
+
+            var grid = el('div', 'boot-grid');
+            var bg = el('div', 'boot-bg');
+            for (var r = 1; r <= rows.length; r++) {
+              for (var c = 1; c <= cols; c++) {
+                var cellCls = 'boot-bg-c' + (c === cols ? ' c-last' : '') + (r === rows.length ? ' r-last' : '');
+                bg.appendChild(el('div', cellCls));
+              }
+            }
+            grid.appendChild(bg);
+
+            var secToRow = {};
+            for (var ri = 0; ri < rows.length; ri++) {
+              var rObj = rows[ri];
+              var slot = el('div', 'boot-slot' + (ri === rows.length - 1 ? ' last' : ''));
+              slot.style.gridRow = String(ri + 1);
+              slot.appendChild(el('span', 'boot-slot-n', rObj.lb));
+              if (snap.showSectionTime !== false && rObj.st) slot.appendChild(el('span', 'boot-slot-t', rObj.st));
+              if (snap.showSectionTime !== false && rObj.et) slot.appendChild(el('span', 'boot-slot-t', rObj.et));
+              grid.appendChild(slot);
+              if (Array.isArray(rObj.secs)) {
+                for (var si = 0; si < rObj.secs.length; si++) secToRow[rObj.secs[si]] = ri + 1;
+              }
+            }
+
+            var buckets = {};
+            for (var ci = 0; ci < snap.courses.length; ci++) {
+              var course = snap.courses[ci];
+              if (course.d < 1 || course.d > cols) continue;
+              if (displayWeek !== 'all' && (!Array.isArray(course.w) || course.w.indexOf(displayWeek) === -1)) continue;
+              var minR = 999;
+              var maxR = 0;
+              if (Array.isArray(course.s)) {
+                for (var xi = 0; xi < course.s.length; xi++) {
+                  var mapped = secToRow[course.s[xi]];
+                  if (mapped) {
+                    if (mapped < minR) minR = mapped;
+                    if (mapped > maxR) maxR = mapped;
+                  }
+                }
+              }
+              if (maxR < 1 || minR > rows.length) continue;
+              var bKey = course.d + ':' + minR + ':' + maxR;
+              if (!buckets[bKey]) {
+                buckets[bKey] = { day: course.d, start: minR, span: maxR - minR + 1, course: course, count: 1 };
+              } else {
+                buckets[bKey].count += 1;
+              }
+            }
+
+            for (var bk in buckets) {
+              if (!Object.prototype.hasOwnProperty.call(buckets, bk)) continue;
+              var blk = buckets[bk];
+              var cardCls = 'boot-card tone-' + (blk.course.c || 'emerald') + (showLines ? ' with-lines' : '');
+              var crd = el('div', cardCls);
+              crd.style.gridColumn = String(blk.day + 1);
+              crd.style.gridRow = blk.start + ' / span ' + blk.span;
+              if (blk.count > 1) {
+                var ov = el('span', 'boot-ov' + (blk.count >= 10 ? ' is-two-digit' : ''));
+                ov.appendChild(el('span', 'boot-ov-num', String(blk.count)));
+                crd.appendChild(ov);
+              }
+              crd.appendChild(el('span', 'boot-cn', blk.course.n));
+              if (blk.course.l) crd.appendChild(el('span', 'boot-cr', blk.course.l));
+              if (snap.showTeacher !== false && blk.course.t) crd.appendChild(el('span', 'boot-ct', blk.course.t));
+              grid.appendChild(crd);
+            }
+
+            wrap.appendChild(grid);
+            var wkBar = el('div', 'boot-week-bar');
+            wkBar.appendChild(el('span', 'boot-week-bound', bi.week(1)));
+            wkBar.appendChild(el('span', 'boot-week-bound', bi.week(totalWeeks)));
+            wrap.appendChild(wkBar);
+            body.appendChild(wrap);
+          }
+
+          main.appendChild(body);
+          shell.appendChild(main);
+          var side = el('div', 'boot-side');
+          side.appendChild(el('div', 'boot-side-head', bi.detail));
+          shell.appendChild(side);
+          root.appendChild(shell);
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

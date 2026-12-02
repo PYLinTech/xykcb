@@ -20,8 +20,35 @@ This product is licensed under the Apache License 2.0
 This product includes software licensed under the MIT License
 -------------------------------------------------------------------------
 
-** WeUI
-  - Project: https://github.com/Tencent/weui
+** vue-web-liquid-glass
+  - Project: https://github.com/mkj0kjay/vue-web-liquid-glass
+  - License: MIT License
+  - Note: Optical refraction algorithms and Liquid Glass interactions were
+    extracted, refactored, and deeply customized into in-house TypeScript/Vue 3
+    source components.
+
+** Vue 3 / Vue Router / Pinia / Vue I18n
+  - Project: https://vuejs.org
+  - License: MIT License
+
+** XiaoyuRepeater
+  - Project: https://gitee.com/PYLinTech/XiaoyuRepeater
+  - License: MIT License
+
+** color4bg
+  - Project: https://github.com/winterxmq/color4bg
+  - License: MIT License
+
+** qrcode.vue
+  - Project: https://github.com/scopewu/qrcode.vue
+  - License: MIT License
+
+** vue-qrcode-reader
+  - Project: https://github.com/gruhn/vue-qrcode-reader
+  - License: MIT License
+
+** zxing-wasm
+  - Project: https://github.com/Sec-ant/zxing-wasm
   - License: MIT License
 
 =========================================================================
