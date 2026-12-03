@@ -1,27 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { QrcodeSvg } from 'qrcode.vue';
-import {
-  QrcodeCapture,
-  QrcodeDropZone,
-  setZXingModuleOverrides,
-  type DetectedBarcode,
-} from 'vue-qrcode-reader';
 import * as endpoints from '@/api/endpoints';
 import type { ScheduleResponse, TermConfig } from '@/api/types';
 import DropdownMenu, { type DropdownOption } from '@/components/ui/DropdownMenu.vue';
 import SegmentedControl from '@/components/ui/SegmentedControl.vue';
 import SlideDrawer from '@/components/ui/SlideDrawer.vue';
-import DutyExportDialog from './DutyExportDialog.vue';
-import DutyManualMemberDialog from './DutyManualMemberDialog.vue';
+import DutyQrImportZone, { preloadDutyQrReader } from './DutyQrImportZone.vue';
 import { useBackClose } from '@/composables/useEscapeClose';
 import { useToast } from '@/composables/useToast';
-import {
-  isMiniappBridgeConfigured,
-  saveFileToMiniapp,
-  scanQrFromMiniapp,
-} from '@/platform/miniappBridge';
+import { hostBridge } from '@/platform/host';
 import {
   buildBusyRunsFromCourses,
   decodeDutyPayload,
@@ -32,6 +21,7 @@ import {
   buildDutySlots,
   computeMemberShiftCounts,
   computeTermDateDiffDays,
+  formatWeekdayWithDate,
   getCellAvailability,
   isMemberCoveredForWeeks,
   resolveTargetWeeks,
@@ -49,20 +39,11 @@ import {
   type DutyWizardStep,
 } from '@/stores/dutyHelper';
 import { useScheduleStore } from '@/stores/schedule';
-import { getAppBridge } from '@/utils/appBridge';
 import { formatApiError } from '@/utils/errorMessage';
-import {
-  exportDutyFreeTimeXlsx,
-  exportDutyXlsx,
-  formatWeekdayWithDate,
-  type DutyExportContentMode,
-} from '@/utils/exportDuty';
+import type { DutyExportContentMode } from '@/utils/exportDuty';
 
-// Route ZXing WASM loading to locally bundled public/wasm/zxing_reader.wasm so decoding works offline.
-setZXingModuleOverrides({
-  locateFile: (path: string, prefix: string) =>
-    path.endsWith('.wasm') ? `${import.meta.env.BASE_URL}wasm/${path}` : `${prefix}${path}`,
-});
+const DutyExportDialog = defineAsyncComponent(() => import('./DutyExportDialog.vue'));
+const DutyManualMemberDialog = defineAsyncComponent(() => import('./DutyManualMemberDialog.vue'));
 
 const { t, tm, locale } = useI18n();
 const toast = useToast();
@@ -84,7 +65,6 @@ const shareTermLoading = ref(false);
 const extraTermSchedules = ref<Record<string, ScheduleResponse>>({});
 let shareTermFetchSeq = 0;
 
-const isDragOver = ref(false);
 const loadingSchedule = ref(false);
 const activeCellKey = ref<DutyCellKey | null>(null);
 const editingMemberId = ref<string | null>(null);
@@ -94,7 +74,15 @@ const editingShareLabel = ref(false);
 const editingShareLabelDraft = ref('');
 const shareLabelInputRef = ref<HTMLInputElement | null>(null);
 const manualDialogOpen = ref(false);
+const manualDialogMounted = ref(false);
+watch(manualDialogOpen, (open) => {
+  if (open) manualDialogMounted.value = true;
+});
 const exportDialogOpen = ref(false);
+const exportDialogMounted = ref(false);
+watch(exportDialogOpen, (open) => {
+  if (open) exportDialogMounted.value = true;
+});
 const exportTargetRecord = ref<DutyHistoryRecord | null>(null);
 
 function closeTransientUi(): void {
@@ -350,8 +338,14 @@ async function selectShareTerm(nextTermId: string): Promise<void> {
   }
 }
 
+let qrPreloadTimer: number | null = null;
+
 onBeforeUnmount(() => {
   shareTermFetchSeq += 1;
+  if (qrPreloadTimer !== null) {
+    window.clearTimeout(qrPreloadTimer);
+    qrPreloadTimer = null;
+  }
 });
 
 function handleShareDropdownSelect(val: string): void {
@@ -467,6 +461,12 @@ watch(
 
 onMounted(() => {
   void scheduleStore.ensureTermsLoaded();
+  if (!hostBridge.capabilities.nativeScanQr) {
+    qrPreloadTimer = window.setTimeout(() => {
+      qrPreloadTimer = null;
+      void preloadDutyQrReader();
+    }, 300);
+  }
 });
 
 async function handleLoadOwnSchedule(): Promise<void> {
@@ -573,27 +573,20 @@ function saveShareQrImage(): void {
 
   const safeName = label.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'schedule';
   const filename = `${t('mine.duty.qrFilenamePrefix')}_${safeName}.png`;
-  if (isMiniappBridgeConfigured()) {
-    exportCanvas.toBlob((blob) => {
-      if (!blob) return;
-      void saveFileToMiniapp(blob, filename, 'image').then((res) => {
-        if (res.ok) {
-          toast.success(t('mine.duty.qrSaved'));
-        } else {
-          toast.error(t('features.grades.exportFailed'));
-        }
-      });
-    }, 'image/png');
-    return;
-  }
-  const link = document.createElement('a');
-  link.download = filename;
-  link.href = exportCanvas.toDataURL('image/png');
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  toast.success(t('mine.duty.qrSaved'));
+  exportCanvas.toBlob((blob) => {
+    if (!blob) {
+      toast.error(t('features.grades.exportFailed'));
+      return;
+    }
+    void hostBridge.saveFile(blob, filename, { kind: 'image' }).then((res) => {
+      if (res.handledByHost) return;
+      if (res.ok) {
+        toast.success(t('mine.duty.qrSaved'));
+      } else {
+        toast.error(t('features.grades.exportFailed'));
+      }
+    });
+  }, 'image/png');
 }
 
 // --- Scheduling mode logic ---
@@ -931,39 +924,8 @@ function importRawTexts(rawValues: string[]): void {
   }
 }
 
-function handleQrDetect(detectedCodes: DetectedBarcode[]): void {
-  if (!detectedCodes || detectedCodes.length === 0) {
-    toast.error(t('mine.duty.noQrDetected'));
-    return;
-  }
-  importRawTexts(detectedCodes.map((c) => c.rawValue));
-}
-
-function handleCaptureChange(event: Event): void {
-  const input = event.target as HTMLInputElement | null;
-  if (!input) return;
-  window.setTimeout(() => {
-    input.value = '';
-  }, 0);
-}
-
 function handleQrError(): void {
   toast.error(t('mine.duty.noQrDetected'));
-}
-
-const miniappBridgeActive = computed(() => isMiniappBridgeConfigured());
-
-function handleQrTriggerClick(event: MouseEvent): void {
-  if (!miniappBridgeActive.value) return;
-  event.preventDefault();
-  void (async () => {
-    const res = await scanQrFromMiniapp();
-    if (res.status === 'ok') {
-      handleQrDetect([{ rawValue: res.rawValue } as DetectedBarcode]);
-    } else if (res.status === 'error') {
-      handleQrError();
-    }
-  })();
 }
 
 function handleImportSelf(): void {
@@ -1151,10 +1113,10 @@ async function handleConfirmExport(payload: {
           },
         ];
 
+  const { exportDutyFreeTimeXlsx, exportDutyXlsx } = await import('@/utils/exportDuty');
   let allOk = true;
+  let anyHostHandled = false;
   let fileIdx = 0;
-  const inNativeApp = Boolean(getAppBridge());
-  const inMiniapp = isMiniappBridgeConfigured();
   for (const mode of payload.modes) {
     const isFreeTime = mode === 'freeTime';
     const prefix = isFreeTime ? t('mine.duty.freeTimeFilePrefix') : t('mine.duty.rosterFilePrefix');
@@ -1162,7 +1124,7 @@ async function handleConfirmExport(payload: {
 
     for (const batch of batches) {
       const { title, subtitle } = buildExportContext(granularity, batch.desc, prefix);
-      const ok = await exporter(
+      const res = await exporter(
         {
           title,
           subtitle,
@@ -1177,19 +1139,20 @@ async function handleConfirmExport(payload: {
           startDate: exportStartDate,
           locale: locale.value,
         },
-        inMiniapp ? 0 : fileIdx * 180
+        fileIdx
       );
       fileIdx += 1;
-      if (!ok) allOk = false;
+      if (res.handledByHost) anyHostHandled = true;
+      if (!res.ok) allOk = false;
     }
   }
 
-  if (allOk) {
-    if (!inNativeApp && !inMiniapp) {
+  if (!anyHostHandled) {
+    if (allOk) {
       toast.success(t('mine.duty.exportSuccess'));
+    } else {
+      toast.error(t('features.grades.exportFailed'));
     }
-  } else if (!inNativeApp) {
-    toast.error(t('features.grades.exportFailed'));
   }
 }
 
@@ -1686,27 +1649,11 @@ function handleExportHistoryRecord(record: DutyHistoryRecord): void {
         </header>
 
         <section class="duty-block">
-          <QrcodeDropZone
-            :formats="['qr_code']"
-            class="duty-drop-zone"
-            :class="{ 'is-dragover': isDragOver }"
-            @detect="handleQrDetect"
-            @dragover="isDragOver = $event"
+          <DutyQrImportZone
+            :hint="t('mine.duty.dropHint')"
+            @detect="importRawTexts"
             @error="handleQrError"
-          >
-            <label class="duty-drop-trigger" @click="handleQrTriggerClick">
-              <i class="ri-qr-scan-2-line duty-drop-ico" aria-hidden="true"></i>
-              <span class="duty-drop-hint">{{ t('mine.duty.dropHint') }}</span>
-              <QrcodeCapture
-                v-if="!miniappBridgeActive"
-                class="sr-only-input"
-                :capture="undefined"
-                :formats="['qr_code']"
-                @detect="handleQrDetect"
-                @change="handleCaptureChange"
-              />
-            </label>
-          </QrcodeDropZone>
+          />
 
           <div class="duty-section-head">
             <div class="duty-section-title-wrap">
@@ -2521,6 +2468,7 @@ function handleExportHistoryRecord(record: DutyHistoryRecord): void {
     </SlideDrawer>
 
     <DutyManualMemberDialog
+      v-if="manualDialogOpen || manualDialogMounted"
       :open="Boolean(activeCell && !activeCell.disabled && manualDialogOpen)"
       :members="manualMembers"
       :selected-ids="activeCellSelectedIds"
@@ -2533,6 +2481,7 @@ function handleExportHistoryRecord(record: DutyHistoryRecord): void {
     />
 
     <DutyExportDialog
+      v-if="exportDialogOpen || exportDialogMounted"
       :open="exportDialogOpen"
       :week-count="exportTargetWeeks.length"
       @close="
@@ -3207,65 +3156,6 @@ function handleExportHistoryRecord(record: DutyHistoryRecord): void {
   background: transparent;
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-.duty-drop-zone {
-  width: 100%;
-}
-
-.duty-drop-trigger {
-  position: relative;
-  width: 100%;
-  min-height: 112px;
-  padding: 18px 16px;
-  border-radius: 12px;
-  border: 1px dashed var(--border-strong);
-  background: transparent;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-align: center;
-  cursor: pointer;
-  overflow: hidden;
-  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.duty-drop-trigger:hover,
-.duty-drop-zone.is-dragover .duty-drop-trigger {
-  border-color: var(--brand);
-  background: var(--brand-softer);
-}
-
-.duty-drop-zone.is-dragover .duty-drop-trigger {
-  box-shadow: 0 0 0 2px var(--brand-soft);
-}
-
-.duty-drop-ico,
-.duty-drop-hint {
-  pointer-events: none;
-}
-
-.duty-drop-ico {
-  font-size: 24px;
-  color: var(--brand-ink);
-}
-
-.duty-drop-hint {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text-1);
-}
-
-.sr-only-input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  pointer-events: none;
 }
 
 .duty-member-list {

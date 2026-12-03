@@ -502,6 +502,8 @@ const fr: LocaleMessages = {
       joinGroup: 'Rejoindre',
       onboardingGuide: 'Guide de bienvenue',
       onboardingGuideAction: 'Voir',
+      shareTimeline: 'Partager sur Moments',
+      shareTimelineAction: 'Partager',
       openSourceTitle: 'Remerciements open source',
       ossVueDesc: 'Framework UI, routage, état et internationalisation',
       ossTsDesc: 'Typage statique et vérification à la compilation',

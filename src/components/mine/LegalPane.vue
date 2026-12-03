@@ -10,9 +10,8 @@ import {
   type LegalDocSet,
 } from '@/legal';
 import { clearFontCache } from '@/platform/fontLoader';
-import { isMiniProgramEnv } from '@/platform/miniappBridge';
+import { hostBridge } from '@/platform/host';
 import { useSettingsStore } from '@/stores/settings';
-import { getAppBridge } from '@/utils/appBridge';
 
 const props = defineProps<{
   docKey: LegalDocKey;
@@ -76,11 +75,7 @@ async function handleConfirmRevoke(): Promise<void> {
     // ignore storage errors
   }
 
-  if (getAppBridge() || isMiniProgramEnv()) {
-    window.location.replace('/onboarding');
-  } else {
-    window.location.href = 'https://www.pylin.cn/xykcb/';
-  }
+  hostBridge.navigateAfterConsentRevoked();
 }
 </script>
 

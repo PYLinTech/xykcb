@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { XykcbAppBridge } from '@/utils/appBridge';
+import type { XykcbAppBridge } from '@/platform/host/types';
 
 declare global {
   interface Window {

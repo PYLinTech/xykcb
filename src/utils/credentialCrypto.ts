@@ -107,6 +107,8 @@ export async function prefetchAuthPublicKey(): Promise<void> {
   }
 }
 
+const textEncoder = new TextEncoder();
+
 export async function encryptCredential(
   input: { school: string; account: string; password: string },
   opts?: { forceRefreshKey?: boolean }
@@ -123,7 +125,7 @@ export async function encryptCredential(
     acc: input.account.trim(),
     pwd: input.password,
   });
-  const encoded = new TextEncoder().encode(payload);
+  const encoded = textEncoder.encode(payload);
   if (encoded.byteLength > MAX_RSA_OAEP_256_BYTES) {
     throw new ApiError(400, 'BAD_REQUEST', 'Credentials exceed maximum encryption size');
   }

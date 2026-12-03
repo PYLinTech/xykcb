@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import CourseDetailBody from '@/components/schedule/CourseDetailBody.vue';
 import type { CustomCoursePrefill } from '@/components/schedule/CustomCourseDrawer.vue';
-import DayListView from '@/components/schedule/DayListView.vue';
 import ScheduleSkeleton from '@/components/schedule/ScheduleSkeleton.vue';
-import SemesterListView from '@/components/schedule/SemesterListView.vue';
-import UnscheduledSection from '@/components/schedule/UnscheduledSection.vue';
 import WeekGridView from '@/components/schedule/WeekGridView.vue';
 import DropdownMenu, { type DropdownOption } from '@/components/ui/DropdownMenu.vue';
 import RefreshButton from '@/components/ui/RefreshButton.vue';
@@ -36,6 +32,18 @@ import { formatApiError } from '@/utils/errorMessage';
 type DropdownKey = 'term' | 'view' | 'week';
 
 const { t } = useI18n();
+const DayListView = defineAsyncComponent(
+  () => import('@/components/schedule/DayListView.vue')
+);
+const SemesterListView = defineAsyncComponent(
+  () => import('@/components/schedule/SemesterListView.vue')
+);
+const CourseDetailBody = defineAsyncComponent(
+  () => import('@/components/schedule/CourseDetailBody.vue')
+);
+const UnscheduledSection = defineAsyncComponent(
+  () => import('@/components/schedule/UnscheduledSection.vue')
+);
 const CustomCourseDrawer = defineAsyncComponent(
   () => import('@/components/schedule/CustomCourseDrawer.vue')
 );
@@ -580,7 +588,10 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Narrow & medium unscheduled courses placed below the first-screen fold -->
-          <UnscheduledSection :items="scheduleStore.unscheduledCourses" />
+          <UnscheduledSection
+            v-if="scheduleStore.unscheduledCourses.length > 0"
+            :items="scheduleStore.unscheduledCourses"
+          />
         </div>
       </div>
     </div>
@@ -610,7 +621,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <UnscheduledSection :items="scheduleStore.unscheduledCourses" />
+      <UnscheduledSection
+        v-if="scheduleStore.unscheduledCourses.length > 0"
+        :items="scheduleStore.unscheduledCourses"
+      />
     </aside>
 
     <DropdownMenu

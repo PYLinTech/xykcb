@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import CalendarPopover from '@/components/ui/CalendarPopover.vue';
 import StateBlock from '@/components/ui/StateBlock.vue';
 import {
   formatNumberRanges,
@@ -23,7 +22,14 @@ const { t, tm } = useI18n();
 const scheduleStore = useScheduleStore();
 const weekdays = computed(() => tm('schedule.weekdays') as string[]);
 
+const CalendarPopover = defineAsyncComponent(
+  () => import('@/components/ui/CalendarPopover.vue')
+);
 const calendarOpen = ref(false);
+const calendarMounted = ref(false);
+watch(calendarOpen, (open) => {
+  if (open) calendarMounted.value = true;
+});
 const dateTriggerRef = ref<HTMLElement | null>(null);
 
 const hasTermCalendar = computed(() => Boolean(scheduleStore.activeTermConfig?.startDate));
@@ -132,6 +138,7 @@ function formatCourseTime(course: DisplayCourse): string {
     <StateBlock v-else empty :empty-text="t('schedule.noCourseToday')" />
 
     <CalendarPopover
+      v-if="calendarOpen || calendarMounted"
       :open="calendarOpen"
       :anchor-el="dateTriggerRef"
       :model-value="scheduleStore.selectedDate"

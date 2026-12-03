@@ -74,9 +74,13 @@ export function handleHardwareBack(): boolean {
   return handled !== false;
 }
 
-if (typeof window !== 'undefined') {
-  window.__xykcbHandleBack = handleHardwareBack;
+export function bindHardwareBack(): void {
+  if (typeof window !== 'undefined') {
+    window.__xykcbHandleBack = handleHardwareBack;
+  }
 }
+
+bindHardwareBack();
 
 function registerEntry(
   priority: number,

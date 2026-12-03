@@ -2,13 +2,14 @@ import {
   buildDutyCellKey,
   computeMemberFreeSlotCounts,
   computeMemberShiftCounts,
+  formatWeekdayWithDate,
   getCellAvailability,
   type DutyCellKey,
   type DutyMember,
   type DutySlot,
 } from '@/domain/dutyScheduler';
-import { getFirstWeekMonday, parseDateOnly } from '@/domain/scheduleEngine';
 import { normalizeLocale, type AppLocale } from '@/i18n';
+import type { SaveFileResult } from '@/platform/host';
 import {
   buildInlineStringCell,
   buildNumericCell,
@@ -178,11 +179,6 @@ function getDutyExportCopy(locale: string): DutyExportCopy {
   return DUTY_EXPORT_COPY[normalizeLocale(locale)];
 }
 
-function isZhCnLocaleOrBool(localeOrIsEn: string | boolean): boolean {
-  if (typeof localeOrIsEn === 'boolean') return !localeOrIsEn;
-  return normalizeLocale(localeOrIsEn) === 'zh-cn';
-}
-
 interface ExportDutyWeekRoster {
   week: number;
   assignments: Record<DutyCellKey, ReadonlyArray<string>>;
@@ -207,27 +203,6 @@ interface ExportDutyOptions {
 function formatSlotRowHeader(slot: DutySlot, copy: DutyExportCopy): string {
   const base = copy.slotLabel(slot.label);
   return slot.subLabel ? `${base}\n(${slot.subLabel})` : base;
-}
-
-export function formatWeekdayWithDate(
-  weekday: number,
-  weekdayLabel: string,
-  week: number,
-  startDate: string | undefined,
-  localeOrIsEn: string | boolean
-): string {
-  const base = parseDateOnly(startDate);
-  if (!base) return weekdayLabel;
-  const firstMonday = getFirstWeekMonday(base);
-  const targetDate = new Date(
-    firstMonday.getFullYear(),
-    firstMonday.getMonth(),
-    firstMonday.getDate() + (Math.max(1, week) - 1) * 7 + (weekday - 1)
-  );
-  const dateLabel = `${targetDate.getMonth() + 1}.${targetDate.getDate()}`;
-  return isZhCnLocaleOrBool(localeOrIsEn)
-    ? `${weekdayLabel}（${dateLabel}）`
-    : `${weekdayLabel} (${dateLabel})`;
 }
 
 function buildBannerRowXml(title: string, colCount: number): string {
@@ -820,8 +795,8 @@ export function buildDutyFreeTimeXlsxBytes(options: ExportDutyOptions): Uint8Arr
 
 
 
-export function exportDutyXlsx(options: ExportDutyOptions, delayMs = 0): Promise<boolean> {
-  if (!options.members.length) return Promise.resolve(false);
+export function exportDutyXlsx(options: ExportDutyOptions, batchIndex = 0): Promise<SaveFileResult> {
+  if (!options.members.length) return Promise.resolve({ ok: false, handledByHost: false });
   const filename = `${sanitizeFilePart(options.title) || 'duty_schedule'}.xlsx`;
   const bytes = buildDutyXlsxBytes(options);
   return triggerBlobDownload(
@@ -829,12 +804,15 @@ export function exportDutyXlsx(options: ExportDutyOptions, delayMs = 0): Promise
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),
     filename,
-    delayMs
+    { batchIndex }
   );
 }
 
-export function exportDutyFreeTimeXlsx(options: ExportDutyOptions, delayMs = 0): Promise<boolean> {
-  if (!options.members.length) return Promise.resolve(false);
+export function exportDutyFreeTimeXlsx(
+  options: ExportDutyOptions,
+  batchIndex = 0
+): Promise<SaveFileResult> {
+  if (!options.members.length) return Promise.resolve({ ok: false, handledByHost: false });
   const filename = `${sanitizeFilePart(options.title) || 'free_time'}.xlsx`;
   const bytes = buildDutyFreeTimeXlsxBytes(options);
   return triggerBlobDownload(
@@ -842,6 +820,6 @@ export function exportDutyFreeTimeXlsx(options: ExportDutyOptions, delayMs = 0):
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),
     filename,
-    delayMs
+    { batchIndex }
   );
 }

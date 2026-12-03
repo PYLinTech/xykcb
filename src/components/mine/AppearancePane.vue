@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import LiquidGlassSlider, { type SliderStop } from '@/components/liquid-glass/LiquidGlassSlider.vue';
 import LiquidGlassSwitch from '@/components/liquid-glass/LiquidGlassSwitch.vue';
 import SegmentedControl from '@/components/ui/SegmentedControl.vue';
 import { useToast } from '@/composables/useToast';
+import { pauseBackdropTemporarily } from '@/composables/useAnimationPause';
 import { FONT_OPTIONS, type FontKey } from '@/platform/fontLoader';
-import { isMiniappBridgeConfigured, pickImageFromMiniapp } from '@/platform/miniappBridge';
+import { hostBridge, isMiniProgramEnv } from '@/platform/host';
 import { useSettingsStore } from '@/stores/settings';
 import {
   BRAND_COLOR_GRADIENT,
@@ -28,6 +29,12 @@ const WALLPAPER_PERCENT_QUICK_POINTS = [0, 25, 50, 75, 100];
 const wallpaperInputRef = ref<HTMLInputElement | null>(null);
 const isDragOver = ref(false);
 const pickingWallpaper = ref(false);
+
+onMounted(() => {
+  if (!isMiniProgramEnv()) {
+    void import('@/components/ui/ThemeTransitionOverlay.vue').catch(() => undefined);
+  }
+});
 
 const themeModel = computed<string>({
   get: () => settingsStore.theme,
@@ -83,12 +90,12 @@ const wallpaperBlurModel = computed<string>({
 });
 
 function triggerWallpaperPick(): void {
-  if (isMiniappBridgeConfigured()) {
+  if (hostBridge.capabilities.nativePickImage) {
     if (pickingWallpaper.value) return;
     pickingWallpaper.value = true;
     void (async () => {
       try {
-        const res = await pickImageFromMiniapp();
+        const res = await hostBridge.pickImage();
         if (res.status === 'ok') {
           await applyWallpaperFile(res.file);
         } else if (res.status === 'error') {
@@ -104,6 +111,7 @@ function triggerWallpaperPick(): void {
     })();
     return;
   }
+  pauseBackdropTemporarily(450);
   wallpaperInputRef.value?.click();
 }
 
@@ -226,7 +234,7 @@ async function handleClearWallpaper(): Promise<void> {
         <input
           ref="wallpaperInputRef"
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif"
           class="sr-only-input"
           @change="handleWallpaperChange"
         />

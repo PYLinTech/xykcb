@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import * as endpoints from '@/api/endpoints';
 import {
@@ -9,7 +9,6 @@ import {
   type TermConfig,
 } from '@/api/types';
 import FeatureSearchInput from '@/components/features/FeatureSearchInput.vue';
-import CalendarPopover from '@/components/ui/CalendarPopover.vue';
 import DropdownMenu, { type DropdownOption } from '@/components/ui/DropdownMenu.vue';
 import RefreshButton from '@/components/ui/RefreshButton.vue';
 import StateBlock from '@/components/ui/StateBlock.vue';
@@ -53,7 +52,14 @@ const queriedOnce = ref(false);
 const hasLoadedQuery = ref(false);
 const unsupported = ref(false);
 const errorText = ref('');
+const CalendarPopover = defineAsyncComponent(
+  () => import('@/components/ui/CalendarPopover.vue')
+);
 const calendarOpen = ref(false);
+const calendarMounted = ref(false);
+watch(calendarOpen, (open) => {
+  if (open) calendarMounted.value = true;
+});
 const userPickedDate = ref(false);
 
 const activeDropdown = ref<DropdownKey | null>(null);
@@ -803,6 +809,7 @@ onBeforeUnmount(() => {
     </div>
 
     <CalendarPopover
+      v-if="calendarOpen || calendarMounted"
       :open="calendarOpen"
       :anchor-el="dateBtnRef"
       :model-value="dateStr"

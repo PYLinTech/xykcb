@@ -9,7 +9,7 @@ import { MINE_SECTIONS, type MineSectionKey } from '@/router';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { getAccountAvatarInitial, getAccountDisplayName } from '@/utils/accountDisplay';
-import { getAppBridge } from '@/utils/appBridge';
+import { hostBridge } from '@/platform/host';
 
 const AboutPane = defineAsyncComponent(() => import('@/components/mine/AboutPane.vue'));
 const AccountsPane = defineAsyncComponent(() => import('@/components/mine/AccountsPane.vue'));
@@ -27,7 +27,7 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const settingsStore = useSettingsStore();
-const appBridge = computed(() => getAppBridge());
+const canOpenAppSettings = computed(() => hostBridge.capabilities.openAppSettings);
 
 interface MineCategory {
   key: MineSectionKey;
@@ -161,7 +161,7 @@ function switchAccount(): void {
 }
 
 function openAppSettings(): void {
-  appBridge.value?.openSettings();
+  hostBridge.openAppSettings();
 }
 
 onMounted(() => {
@@ -239,7 +239,7 @@ onMounted(() => {
             <div class="entry-group">
               <div class="entry-group-label">{{ t('mine.groups.system') }}</div>
               <button
-                v-if="appBridge"
+                v-if="canOpenAppSettings"
                 type="button"
                 class="entry-row"
                 @click="openAppSettings"

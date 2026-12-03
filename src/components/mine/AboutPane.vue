@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router';
 import AppLogo from '@/components/ui/AppLogo.vue';
 import { useToast } from '@/composables/useToast';
 import { copyText as copyToClipboard } from '@/utils/clipboard';
+import { getRuntimeEnvI18nKey, hostBridge, isMiniProgramEnv } from '@/platform/host';
 
 const QQ_GROUP_NUMBER = '1047462477';
 const QQ_GROUP_URL = 'https://qm.qq.com/cgi-bin/qm/qr?k=5qSyFS9b8D1iglO-8U4LkXLX8DtMLVSj';
@@ -18,13 +19,13 @@ function openOnboardingPreview(): void {
 }
 const appVersion = import.meta.env.VITE_APP_VERSION || '5.0.0';
 
-const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-const runtimeEnvKey = /XYKCBApp\//i.test(ua)
-  ? 'mine.about.runtimeApp'
-  : /miniProgram/i.test(ua)
-    ? 'mine.about.runtimeMiniProgram'
-    : 'mine.about.runtimeWeb';
-const runtimeEnvLabel = computed(() => t(runtimeEnvKey));
+const runtimeEnvLabel = computed(() => t(getRuntimeEnvI18nKey()));
+const isMiniProgram = computed(() => isMiniProgramEnv());
+const canShareTimeline = computed(() => hostBridge.capabilities.shareTimeline);
+
+function openShareTimeline(): void {
+  void hostBridge.openShareTimeline();
+}
 
 const filingLinks = computed(() => [
   {
@@ -52,6 +53,12 @@ async function copyText(text: string): Promise<void> {
   } else {
     toast.error(t('app.copyFailed'));
   }
+}
+
+function handleOpenSourceClick(event: MouseEvent, url: string): void {
+  if (!isMiniProgram.value) return;
+  event.preventDefault();
+  void copyText(url);
 }
 
 const communityLinks = computed(() => [
@@ -214,6 +221,7 @@ const openSourceList = computed(() => [
           <span>{{ t('app.copy') }}</span>
         </button>
         <a
+          v-if="!isMiniProgram"
           class="pill-btn tonal"
           :href="item.url"
           target="_blank"
@@ -242,6 +250,23 @@ const openSourceList = computed(() => [
       </div>
     </section>
 
+    <!-- MiniProgram Share to Moments Strip -->
+    <section v-if="canShareTimeline" class="community-strip">
+      <div class="community-left">
+        <span class="community-badge" aria-hidden="true">
+          <i class="ri-wechat-line" />
+        </span>
+        <span class="community-v">{{ t('mine.about.shareTimeline') }}</span>
+      </div>
+
+      <div class="community-actions">
+        <button type="button" class="pill-btn tonal" @click="openShareTimeline">
+          <i class="ri-share-forward-line" aria-hidden="true" />
+          <span>{{ t('mine.about.shareTimelineAction') }}</span>
+        </button>
+      </div>
+    </section>
+
     <!-- Open-Source Credits Matrix -->
     <section class="oss-section">
       <header class="oss-header">
@@ -253,9 +278,14 @@ const openSourceList = computed(() => [
           v-for="item in openSourceList"
           :key="item.name"
           class="oss-cell"
-          :href="item.url"
-          target="_blank"
-          rel="noopener noreferrer"
+          :href="isMiniProgram ? undefined : item.url"
+          :target="isMiniProgram ? undefined : '_blank'"
+          :rel="isMiniProgram ? undefined : 'noopener noreferrer'"
+          :role="isMiniProgram ? 'button' : undefined"
+          :tabindex="isMiniProgram ? 0 : undefined"
+          @click="handleOpenSourceClick($event, item.url)"
+          @keydown.enter="isMiniProgram && ($event.preventDefault(), copyText(item.url))"
+          @keydown.space="isMiniProgram && ($event.preventDefault(), copyText(item.url))"
         >
           <div class="oss-main">
             <div class="oss-head">
@@ -462,6 +492,7 @@ const openSourceList = computed(() => [
   border-inline-end: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   min-width: 0;
+  cursor: pointer;
   transition: background-color 0.16s ease;
 }
 

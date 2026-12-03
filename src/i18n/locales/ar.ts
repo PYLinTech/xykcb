@@ -501,6 +501,8 @@ const ar: LocaleMessages = {
       joinGroup: 'انضمام',
       onboardingGuide: 'دليل الترحيب',
       onboardingGuideAction: 'عرض',
+      shareTimeline: 'المشاركة في اللحظات',
+      shareTimelineAction: 'مشاركة',
       openSourceTitle: 'شكر للمشاريع مفتوحة المصدر',
       ossVueDesc: 'إطار الواجهة والتوجيه وإدارة الحالة والترجمة',
       ossTsDesc: 'تنميط ثابت وفحص أثناء التطوير',

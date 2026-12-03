@@ -502,6 +502,8 @@ const es: LocaleMessages = {
       joinGroup: 'Unirse',
       onboardingGuide: 'Guía de bienvenida',
       onboardingGuideAction: 'Ver',
+      shareTimeline: 'Compartir en Momentos',
+      shareTimelineAction: 'Compartir',
       openSourceTitle: 'Agradecimientos Open Source',
       ossVueDesc: 'Framework principal, enrutador, estado e internacionalización',
       ossTsDesc: 'Tipado estático y validación al compilar',

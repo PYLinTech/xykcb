@@ -15,11 +15,11 @@ import {
 } from './miniappBridgeCrypto';
 import type {
   BridgeSessionConfig,
-  MiniappAppearancePayload,
+  HostAppearancePayload,
   PickImageResult,
-  SaveFileResult,
+  RuntimeSaveResult,
   ScanQrResult,
-} from './miniappBridge';
+} from './host/types';
 
 const CHUNK_SIZE_BYTES = 131072; // 128 KiB
 const MAX_CHUNK_SIZE_BYTES = 262144; // 256 KiB
@@ -28,15 +28,17 @@ const ACK_EVERY_CHUNKS = 4;
 const RECONNECT_DELAYS_MS = [400, 1000, 2000, 4000, 8000];
 const DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const TRANSFER_IDLE_TIMEOUT_MS = 30000;
+const FILE_HANDOFF_TIMEOUT_MS = 300000;
 const INTERACTIVE_REQ_TIMEOUT_MS = 120000;
 const DEFAULT_IDLE_RELEASE_MS = 120000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10000;
 
 interface OutgoingTransfer {
   id: string;
+  totalChunks: number;
   ackedIndex: number;
   notifyAck: () => void;
-  resolveDone: (res: SaveFileResult) => void;
+  resolveDone: (res: RuntimeSaveResult) => void;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -75,7 +77,8 @@ export class MiniappBridgeRuntime {
   private onVisibilityChange: (() => void) | null = null;
   private onOnline: (() => void) | null = null;
 
-  private latestAppearance: MiniappAppearancePayload | null = null;
+  private latestAppearance: HostAppearancePayload | null = null;
+  private latestAppearanceTs = 0;
   private lastSentAppearanceSig = '';
   private inboundQueue: Promise<void> = Promise.resolve();
   private saveQueue: Promise<void> = Promise.resolve();
@@ -123,9 +126,19 @@ export class MiniappBridgeRuntime {
     );
   }
 
-  setAppearance(payload: MiniappAppearancePayload): void {
+  setAppearance(
+    payload: HostAppearancePayload,
+    opts?: { sendNow?: boolean; ts?: number }
+  ): void {
     this.latestAppearance = { ...payload };
+    if (typeof opts?.ts === 'number') {
+      this.latestAppearanceTs = opts.ts;
+    }
     this.touchActivity();
+    if (opts?.sendNow === false) {
+      this.lastSentAppearanceSig = canonicalAppearance(this.session.roomId, payload);
+      return;
+    }
     if (this.isReady()) {
       void this.flushAppearance();
     }
@@ -137,7 +150,14 @@ export class MiniappBridgeRuntime {
     const canon = canonicalAppearance(this.session.roomId, p);
     if (canon === this.lastSentAppearanceSig) return;
     const mac = await hmacSha256Hex(this.session.sessionKey, canon);
-    if (this.sendJson({ v: 2, type: 'appearance_sync', ...p, mac })) {
+    const payload: Record<string, unknown> = {
+      v: 2,
+      type: 'appearance_sync',
+      ...p,
+      mac,
+      ...(this.latestAppearanceTs > 0 ? { ts: this.latestAppearanceTs } : {}),
+    };
+    if (this.sendJson(payload)) {
       this.lastSentAppearanceSig = canon;
     }
   }
@@ -146,7 +166,7 @@ export class MiniappBridgeRuntime {
     blob: Blob,
     filename: string,
     kind: 'document' | 'image'
-  ): Promise<SaveFileResult> {
+  ): Promise<RuntimeSaveResult> {
     const run = () => this.performSaveFile(blob, filename, kind);
     const chained = this.saveQueue.then(run, run);
     this.saveQueue = chained.then(
@@ -160,7 +180,7 @@ export class MiniappBridgeRuntime {
     blob: Blob,
     filename: string,
     kind: 'document' | 'image'
-  ): Promise<SaveFileResult> {
+  ): Promise<RuntimeSaveResult> {
     this.touchActivity();
     const connected = await this.ensureConnected(DEFAULT_CONNECT_TIMEOUT_MS);
     if (!connected || !this.socket || !this.peerVerified) {
@@ -204,9 +224,10 @@ export class MiniappBridgeRuntime {
     );
 
     let wakeAck: (() => void) | null = null;
-    const donePromise = new Promise<SaveFileResult>((resolve) => {
+    const donePromise = new Promise<RuntimeSaveResult>((resolve) => {
       const tx: OutgoingTransfer = {
         id: transferId,
+        totalChunks,
         ackedIndex: -1,
         notifyAck: () => {
           const fn = wakeAck;
@@ -268,10 +289,7 @@ export class MiniappBridgeRuntime {
 
       const tx = this.outgoingTransfers.get(transferId);
       if (tx) {
-        if (tx.timer !== null) clearTimeout(tx.timer);
-        tx.timer = setTimeout(() => {
-          this.abortOutgoingTransfer(transferId, { ok: false, reason: 'TRANSFER_TIMEOUT' });
-        }, TRANSFER_IDLE_TIMEOUT_MS);
+        this.resetOutgoingTransferTimer(tx);
       }
 
       if (this.socket.bufferedAmount > 512 * 1024) {
@@ -573,7 +591,18 @@ export class MiniappBridgeRuntime {
     }
   }
 
-  private abortOutgoingTransfer(id: string, res: SaveFileResult): void {
+  private resetOutgoingTransferTimer(tx: OutgoingTransfer): void {
+    if (tx.timer !== null) clearTimeout(tx.timer);
+    const timeoutMs =
+      tx.ackedIndex >= tx.totalChunks - 1
+        ? FILE_HANDOFF_TIMEOUT_MS
+        : TRANSFER_IDLE_TIMEOUT_MS;
+    tx.timer = setTimeout(() => {
+      this.abortOutgoingTransfer(tx.id, { ok: false, reason: 'TRANSFER_TIMEOUT' });
+    }, timeoutMs);
+  }
+
+  private abortOutgoingTransfer(id: string, res: RuntimeSaveResult): void {
     const tx = this.outgoingTransfers.get(id);
     if (!tx) return;
     if (tx.timer !== null) clearTimeout(tx.timer);
@@ -648,10 +677,7 @@ export class MiniappBridgeRuntime {
         if (!tx) break;
         const acked = typeof msg.acked === 'number' ? msg.acked : tx.ackedIndex;
         if (acked > tx.ackedIndex) tx.ackedIndex = acked;
-        if (tx.timer !== null) clearTimeout(tx.timer);
-        tx.timer = setTimeout(() => {
-          this.abortOutgoingTransfer(id, { ok: false, reason: 'TRANSFER_TIMEOUT' });
-        }, TRANSFER_IDLE_TIMEOUT_MS);
+        this.resetOutgoingTransferTimer(tx);
         tx.notifyAck();
         break;
       }

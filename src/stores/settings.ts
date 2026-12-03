@@ -16,7 +16,7 @@ import {
   normalizeFontKey,
   type FontKey,
 } from '@/platform/fontLoader';
-import { syncAppearanceToMiniapp } from '@/platform/miniappBridge';
+import { hostBridge, isMiniProgramEnv } from '@/platform/host';
 import { useAuthStore } from '@/stores/auth';
 import {
   DEFAULT_BRAND_COLOR,
@@ -320,8 +320,16 @@ export const useSettingsStore = defineStore('settings', () => {
     };
   }
 
-  function pushAppearanceToMiniapp(animated = false): void {
-    syncAppearanceToMiniapp({
+  function syncThemeColorMeta(resolved: 'light' | 'dark'): void {
+    if (typeof document === 'undefined') return;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#ffffff');
+    }
+  }
+
+  function pushAppearanceToHost(animated = false): void {
+    hostBridge.syncAppearance({
       language: language.value,
       themeMode: theme.value,
       effectiveDark: resolvedTheme.value === 'dark',
@@ -337,7 +345,8 @@ export const useSettingsStore = defineStore('settings', () => {
       document.documentElement.dataset.theme = resolvedTheme.value;
       document.documentElement.dataset.themeMode = theme.value;
     }
-    pushAppearanceToMiniapp(animated);
+    syncThemeColorMeta(resolvedTheme.value);
+    pushAppearanceToHost(animated);
   }
 
   function applyDomThemeAnimated(
@@ -352,7 +361,8 @@ export const useSettingsStore = defineStore('settings', () => {
       typeof document === 'undefined' ||
       typeof window === 'undefined' ||
       prevResolved === nextResolved ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+      isMiniProgramEnv()
     ) {
       themeTransition.value = {
         active: false,
@@ -360,7 +370,7 @@ export const useSettingsStore = defineStore('settings', () => {
         seq: themeTransition.value.seq + 1,
         to: nextResolved,
       };
-      applyDomTheme();
+      applyDomTheme(prevResolved !== nextResolved && isMiniProgramEnv());
       return;
     }
 
@@ -454,7 +464,8 @@ export const useSettingsStore = defineStore('settings', () => {
           appliedTheme.value = nextResolved;
           document.documentElement.dataset.theme = nextResolved;
           document.documentElement.dataset.themeMode = nextMode;
-          pushAppearanceToMiniapp(true);
+          syncThemeColorMeta(nextResolved);
+          pushAppearanceToHost(true);
 
           if (document.documentElement.dataset.theme !== nextResolved) {
             throw new Error('Theme DOM attribute mismatch');
@@ -490,7 +501,7 @@ export const useSettingsStore = defineStore('settings', () => {
       root.dataset.brand = color.value;
       root.style.setProperty('--brand', brandHex.value);
     }
-    pushAppearanceToMiniapp(false);
+    pushAppearanceToHost(false);
   }
 
   function applyDomLanguage(): void {
@@ -504,7 +515,7 @@ export const useSettingsStore = defineStore('settings', () => {
       if (typeof document !== 'undefined') {
         document.title = i18n.global.t('app.title');
       }
-      pushAppearanceToMiniapp(false);
+      pushAppearanceToHost(false);
       return;
     }
     void ensureLocaleLoaded(target).then(() => {
@@ -513,7 +524,7 @@ export const useSettingsStore = defineStore('settings', () => {
         if (typeof document !== 'undefined') {
           document.title = i18n.global.t('app.title');
         }
-        pushAppearanceToMiniapp(false);
+        pushAppearanceToHost(false);
       }
     });
   }

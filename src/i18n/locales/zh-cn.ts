@@ -494,6 +494,8 @@ const zhCn = {
       joinGroup: '加群',
       onboardingGuide: '欢迎引导页',
       onboardingGuideAction: '查看',
+      shareTimeline: '分享朋友圈',
+      shareTimelineAction: '分享',
       openSourceTitle: '开源致谢',
       ossVueDesc: '应用框架、路由、状态管理与国际化',
       ossTsDesc: '强类型约束与开发期静态校验',

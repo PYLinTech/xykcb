@@ -1,5 +1,5 @@
 import { isBusyAt, type DutyBusyRun } from '@/domain/dutyCodec';
-import { parseDateOnly } from '@/domain/scheduleEngine';
+import { getFirstWeekMonday, parseDateOnly } from '@/domain/scheduleEngine';
 
 export type DutyGranularity = 'large' | 'small';
 export type DutyCellKey = string;
@@ -431,4 +431,31 @@ export function computeTermDateDiffDays(a: string, b: string): number | null {
   const utcA = Date.UTC(dtA.getFullYear(), dtA.getMonth(), dtA.getDate());
   const utcB = Date.UTC(dtB.getFullYear(), dtB.getMonth(), dtB.getDate());
   return Math.round((utcB - utcA) / 86_400_000);
+}
+
+function isZhCnLocaleOrBool(localeOrIsEn: string | boolean): boolean {
+  if (typeof localeOrIsEn === 'boolean') return !localeOrIsEn;
+  const lower = String(localeOrIsEn || '').trim().replace('_', '-').toLowerCase();
+  return !/^(en|fr|ru|es|ar)(-|$)/.test(lower);
+}
+
+export function formatWeekdayWithDate(
+  weekday: number,
+  weekdayLabel: string,
+  week: number,
+  startDate: string | undefined,
+  localeOrIsEn: string | boolean
+): string {
+  const base = parseDateOnly(startDate);
+  if (!base) return weekdayLabel;
+  const firstMonday = getFirstWeekMonday(base);
+  const targetDate = new Date(
+    firstMonday.getFullYear(),
+    firstMonday.getMonth(),
+    firstMonday.getDate() + (Math.max(1, week) - 1) * 7 + (weekday - 1)
+  );
+  const dateLabel = `${targetDate.getMonth() + 1}.${targetDate.getDate()}`;
+  return isZhCnLocaleOrBool(localeOrIsEn)
+    ? `${weekdayLabel}（${dateLabel}）`
+    : `${weekdayLabel} (${dateLabel})`;
 }

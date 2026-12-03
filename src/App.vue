@@ -2,7 +2,6 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import ModalScrimHost from '@/components/ui/ModalScrimHost.vue';
-import ThemeTransitionOverlay from '@/components/ui/ThemeTransitionOverlay.vue';
 import ToastHost from '@/components/ui/ToastHost.vue';
 import { pauseBackdropTemporarily } from '@/composables/useAnimationPause';
 import AppShell, { createShellViewResolver } from '@/layouts/AppShell.vue';
@@ -13,6 +12,9 @@ const FrostedBackdrop = defineAsyncComponent(
   () => import('@/components/ui/FrostedBackdrop.vue')
 );
 const ReauthDrawer = defineAsyncComponent(() => import('@/components/ReauthDrawer.vue'));
+const ThemeTransitionOverlay = defineAsyncComponent(
+  () => import('@/components/ui/ThemeTransitionOverlay.vue')
+);
 const GlobalScrollbarOverlay = defineAsyncComponent(
   () => import('@/components/ui/GlobalScrollbarOverlay.vue')
 );

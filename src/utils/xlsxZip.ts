@@ -1,5 +1,4 @@
-import { isMiniappBridgeConfigured, saveFileToMiniapp } from '@/platform/miniappBridge';
-import { getAppBridge } from '@/utils/appBridge';
+import { hostBridge, type SaveFileKind, type SaveFileResult } from '@/platform/host';
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -21,8 +20,10 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const textEncoder = new TextEncoder();
+
 export function encodeUtf8(text: string): Uint8Array {
-  return new TextEncoder().encode(text);
+  return textEncoder.encode(text);
 }
 
 function toDosTimeDate(date: Date): { dosTime: number; dosDate: number } {
@@ -166,44 +167,10 @@ export function sanitizeFilePart(raw?: string): string {
 export async function triggerBlobDownload(
   blob: Blob,
   filename: string,
-  delayMs = 0
-): Promise<boolean> {
-  if (isMiniappBridgeConfigured()) {
-    if (delayMs > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
-    }
-    try {
-      const res = await saveFileToMiniapp(blob, filename, 'document');
-      return Boolean(res.ok);
-    } catch {
-      return false;
-    }
-  }
-  if (typeof document === 'undefined' || typeof URL === 'undefined') {
-    return false;
-  }
-  const dispatchDownload = () => {
-    const objectUrl = URL.createObjectURL(blob);
-    const revokeDelayMs = getAppBridge() ? 4000 : 1000;
-    try {
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = filename;
-      link.style.display = 'none';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      return true;
-    } catch {
-      return false;
-    } finally {
-      setTimeout(() => {
-        URL.revokeObjectURL(objectUrl);
-      }, revokeDelayMs);
-    }
-  };
-  if (delayMs > 0) {
-    await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
-  }
-  return dispatchDownload();
+  options?: { kind?: SaveFileKind; batchIndex?: number }
+): Promise<SaveFileResult> {
+  return hostBridge.saveFile(blob, filename, {
+    kind: options?.kind ?? 'document',
+    batchIndex: options?.batchIndex,
+  });
 }

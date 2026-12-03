@@ -3,7 +3,7 @@ import { createApp } from 'vue';
 import '@/assets/remixicon/remixicon.subset.css';
 import '@/styles/tokens.css';
 import '@/styles/base.css';
-import { initMiniappBridge } from '@/platform/miniappBridge';
+import { initHostBridge } from '@/platform/host';
 import { registerServiceWorker } from '@/platform/registerSw';
 import { activateCurrentAccount } from '@/stores/accountSession';
 import { useSettingsStore } from '@/stores/settings';
@@ -45,7 +45,7 @@ function hasLegacyV4Storage(): boolean {
   }
 }
 
-initMiniappBridge();
+initHostBridge();
 
 const app = createApp(App);
 const pinia = createPinia();

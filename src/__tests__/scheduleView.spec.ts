@@ -228,11 +228,11 @@ describe('ScheduleView mount smoke test', () => {
     app.mount(rootEl);
     unmountApp = () => app.unmount();
 
-    await nextTick();
-    await nextTick();
-
-    const rows = Array.from(rootEl.querySelectorAll('.semester-row'));
-    expect(rows).toHaveLength(2);
+    let rows: Element[] = [];
+    await vi.waitFor(() => {
+      rows = Array.from(rootEl!.querySelectorAll('.semester-row'));
+      expect(rows).toHaveLength(2);
+    });
 
     const aiRow = rows.find((row) => row.textContent?.includes('人工智能')) as
       | HTMLButtonElement
@@ -244,15 +244,15 @@ describe('ScheduleView mount smoke test', () => {
     expect(aiRow!.textContent?.match(/解军/g)).toHaveLength(1);
 
     aiRow!.click();
-    await nextTick();
-
-    const switcherHead = rootEl.querySelector('.schedule-inspector .overlap-switcher-head');
-    expect(switcherHead?.textContent).toContain('上课安排 (3)');
-
-    const sessionButtons = Array.from(
-      rootEl.querySelectorAll('.schedule-inspector .overlap-item')
-    ) as HTMLButtonElement[];
-    expect(sessionButtons).toHaveLength(3);
+    let sessionButtons: HTMLButtonElement[] = [];
+    await vi.waitFor(() => {
+      const switcherHead = rootEl!.querySelector('.schedule-inspector .overlap-switcher-head');
+      expect(switcherHead?.textContent).toContain('上课安排 (3)');
+      sessionButtons = Array.from(
+        rootEl!.querySelectorAll('.schedule-inspector .overlap-item')
+      ) as HTMLButtonElement[];
+      expect(sessionButtons).toHaveLength(3);
+    });
     expect(scheduleStore.selectedCourseId).toBe('ai_wed');
 
     sessionButtons[1].click();
@@ -339,12 +339,12 @@ describe('ScheduleView mount smoke test', () => {
     expect(blocks[0].querySelector('.course-overlap-badge')).toBeNull();
 
     blocks[0].click();
-    await nextTick();
-
-    const heads = Array.from(
-      rootEl.querySelectorAll('.schedule-inspector .overlap-switcher-head')
-    ).map((el) => el.textContent?.trim());
-    expect(heads).toEqual(['上课安排 (3)']);
+    await vi.waitFor(() => {
+      const heads = Array.from(
+        rootEl!.querySelectorAll('.schedule-inspector .overlap-switcher-head')
+      ).map((el) => el.textContent?.trim());
+      expect(heads).toEqual(['上课安排 (3)']);
+    });
 
     const sessionButtons = Array.from(
       rootEl.querySelectorAll('.schedule-inspector .overlap-item')

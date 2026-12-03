@@ -1,5 +1,6 @@
 import type { GradeItem, GradesResponse } from '@/api/types';
 import { normalizeLocale, type AppLocale } from '@/i18n';
+import type { SaveFileResult } from '@/platform/host';
 import {
   buildInlineStringCell,
   colLetter,
@@ -314,9 +315,9 @@ export async function exportGradesXlsx({
   items,
   termLabel,
   locale,
-}: ExportGradesOptions): Promise<boolean> {
-  if (!items.length || typeof document === 'undefined' || typeof URL === 'undefined') {
-    return false;
+}: ExportGradesOptions): Promise<SaveFileResult> {
+  if (!items.length) {
+    return { ok: false, handledByHost: false };
   }
 
   const copy = GRADES_EXPORT_COPY[normalizeLocale(locale)];

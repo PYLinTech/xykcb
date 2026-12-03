@@ -10,10 +10,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue';
 import StateBlock from '@/components/ui/StateBlock.vue';
 import { useFeatureFetch } from '@/composables/useFeatureFetch';
 import { useToast } from '@/composables/useToast';
-import { isMiniappBridgeConfigured } from '@/platform/miniappBridge';
 import { useScheduleStore } from '@/stores/schedule';
-import { getAppBridge } from '@/utils/appBridge';
-import { exportGradesXlsx } from '@/utils/exportGrades';
 
 const FAIL_STATUSES = new Set(['不及格', '不合格', '不通过', '否', '0']);
 const EVALUATE_STATUS = '请评教';
@@ -234,17 +231,17 @@ async function handleExport(): Promise<void> {
     toast.error(t('features.grades.exportEmpty'));
     return;
   }
-  const ok = await exportGradesXlsx({
+  const { exportGradesXlsx } = await import('@/utils/exportGrades');
+  const res = await exportGradesXlsx({
     data: data.value,
     items: filteredItems.value,
     termLabel: loadedTermLabel.value,
     locale: String(locale.value),
   });
-  if (ok) {
-    if (!getAppBridge() && !isMiniappBridgeConfigured()) {
-      toast.success(t('features.grades.exportSuccess'));
-    }
-  } else if (!getAppBridge()) {
+  if (res.handledByHost) return;
+  if (res.ok) {
+    toast.success(t('features.grades.exportSuccess'));
+  } else {
     toast.error(t('features.grades.exportFailed'));
   }
 }

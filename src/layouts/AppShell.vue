@@ -3,6 +3,8 @@ import type { Component as ShellComponent } from 'vue';
 
 export type PrimaryTab = 'schedule' | 'features' | 'mine';
 
+const STANDALONE_ROUTE_NAMES = new Set(['login', 'onboarding']);
+
 export function resolvePrimaryTab(path: string): PrimaryTab {
   if (path.startsWith('/features')) return 'features';
   if (path.startsWith('/mine')) return 'mine';
@@ -15,7 +17,7 @@ export function createShellViewResolver() {
     comp: ShellComponent | undefined,
     viewRoute: { name?: unknown; path: string }
   ): { component: ShellComponent; tab: PrimaryTab } | null => {
-    if (comp && viewRoute.name !== 'login') {
+    if (comp && !STANDALONE_ROUTE_NAMES.has(String(viewRoute.name || ''))) {
       lastShellView = { component: comp, tab: resolvePrimaryTab(viewRoute.path) };
     }
     return lastShellView;
@@ -63,7 +65,9 @@ const TAB_ORDER: Record<PrimaryTab, number> = {
 };
 
 const routeTab = ref<PrimaryTab>(
-  route.name !== 'login' ? resolvePrimaryTab(route.path) : 'schedule'
+  !STANDALONE_ROUTE_NAMES.has(String(route.name || ''))
+    ? resolvePrimaryTab(route.path)
+    : 'schedule'
 );
 const tabDirection = ref<'next' | 'prev'>('next');
 const hasSwitchedTab = ref(false);
@@ -78,7 +82,7 @@ const tabTransitionName = computed(() => {
 watch(
   () => [route.name, route.path] as const,
   ([name, path]) => {
-    if (name === 'login') return;
+    if (STANDALONE_ROUTE_NAMES.has(String(name || ''))) return;
     const next = resolvePrimaryTab(path);
     const prev = routeTab.value;
     if (next === prev) return;

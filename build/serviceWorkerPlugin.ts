@@ -15,7 +15,7 @@ export function serviceWorkerPlugin(): Plugin {
       const buildHash = hasher.digest('hex').slice(0, 10);
       const cacheName = `xykcb-shell-${buildHash}`;
 
-      const precacheSet = new Set<string>(['/', '/index.html', '/favicon.ico']);
+      const precacheSet = new Set<string>(['/index.html', '/favicon.ico']);
       const visitedChunks = new Set<string>();
 
       const collectChunkTree = (chunkKey: string) => {
@@ -40,14 +40,8 @@ export function serviceWorkerPlugin(): Plugin {
 
       for (const key of bundleKeys) {
         const item = bundle[key];
-        if (!item) continue;
-        if (item.type === 'chunk' && item.isEntry) {
+        if (item?.type === 'chunk' && item.isEntry) {
           collectChunkTree(key);
-        } else if (item.type === 'asset') {
-          const asset = item as Rollup.OutputAsset;
-          if (asset.fileName.endsWith('.woff2') && asset.fileName.includes('remixicon')) {
-            precacheSet.add(`/${asset.fileName.replace(/^\/+/, '')}`);
-          }
         }
       }
 

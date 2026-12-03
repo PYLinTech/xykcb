@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { TermConfig } from '@/api/types';
-import CalendarPopover from '@/components/ui/CalendarPopover.vue';
 import {
   alignDateToMonday,
   cloneTimeSlots,
@@ -26,8 +25,15 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const todayStr = formatLocalDate(new Date());
+const CalendarPopover = defineAsyncComponent(
+  () => import('@/components/ui/CalendarPopover.vue')
+);
 const dateTriggerRef = ref<HTMLElement | null>(null);
 const datePopoverOpen = ref(false);
+const calendarMounted = ref(false);
+watch(datePopoverOpen, (open) => {
+  if (open) calendarMounted.value = true;
+});
 
 const weekPreview = computed(() => {
   const startDate = props.modelValue.startDate;
@@ -120,6 +126,7 @@ function handleTotalWeeksInput(event: Event): void {
         </button>
 
         <CalendarPopover
+          v-if="datePopoverOpen || calendarMounted"
           :open="datePopoverOpen"
           :anchor-el="dateTriggerRef"
           :model-value="modelValue.startDate || todayStr"

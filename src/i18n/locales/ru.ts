@@ -502,6 +502,8 @@ const ru: LocaleMessages = {
       joinGroup: 'Вступить',
       onboardingGuide: 'Приветственный гид',
       onboardingGuideAction: 'Открыть',
+      shareTimeline: 'Поделиться в Моментах',
+      shareTimelineAction: 'Поделиться',
       openSourceTitle: 'Используемый Open Source',
       ossVueDesc: 'Фреймворк, маршрутизация, хранилище и локализация',
       ossTsDesc: 'Статическая типизация и проверка при сборке',
