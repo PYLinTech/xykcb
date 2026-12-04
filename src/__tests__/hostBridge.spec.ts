@@ -188,6 +188,7 @@ describe('unified host bridge & UA detection', () => {
       stayInShellOnRevoke: false,
     });
     expect(hostBridge.openAppSettings()).toBe(false);
+    expect(hostBridge.joinQQGroup('5qSyFS9b8D1iglO-8U4LkXLX8DtMLVSj', '1047462477')).toBe(false);
     expect(await hostBridge.pickImage()).toEqual({ status: 'unsupported' });
     expect(await hostBridge.scanQr()).toEqual({ status: 'unsupported' });
 
@@ -233,6 +234,7 @@ describe('unified host bridge & UA detection', () => {
 
     const openSettings = vi.fn(() => true);
     const checkUpdate = vi.fn(() => true);
+    const joinQQGroup = vi.fn(() => true);
     const syncAppearance = vi.fn();
     const appInfo = {
       platform: 'android',
@@ -245,6 +247,7 @@ describe('unified host bridge & UA detection', () => {
       ...appInfo,
       openSettings,
       checkUpdate,
+      joinQQGroup,
       getAppInfo: () => appInfo,
       syncAppearance,
     };
@@ -261,6 +264,8 @@ describe('unified host bridge & UA detection', () => {
     expect(hostBridge.openAppSettings()).toBe(true);
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(hostBridge.checkAppUpdate()).toBe(true);
+    expect(hostBridge.joinQQGroup('5qSyFS9b8D1iglO-8U4LkXLX8DtMLVSj', '1047462477')).toBe(true);
+    expect(joinQQGroup).toHaveBeenCalledWith('5qSyFS9b8D1iglO-8U4LkXLX8DtMLVSj', '1047462477');
     expect(hostBridge.getAppInfo()).toEqual(appInfo);
     hostBridge.syncAppearance({
       language: 'zh-cn',

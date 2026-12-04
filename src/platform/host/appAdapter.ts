@@ -83,6 +83,9 @@ export function createAppAdapter(): HostAdapter {
     checkAppUpdate(): boolean {
       return getNativeBridge()?.checkUpdate() ?? false;
     },
+    joinQQGroup(groupKey: string, groupNumber?: string): boolean {
+      return getNativeBridge()?.joinQQGroup?.(groupKey, groupNumber) === true;
+    },
     getAppInfo(): XykcbAppInfo | null {
       return getNativeBridge()?.getAppInfo() ?? null;
     },

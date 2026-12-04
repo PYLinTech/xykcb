@@ -8,7 +8,8 @@ import { copyText as copyToClipboard } from '@/utils/clipboard';
 import { getRuntimeEnvI18nKey, hostBridge, isMiniProgramEnv } from '@/platform/host';
 
 const QQ_GROUP_NUMBER = '1047462477';
-const QQ_GROUP_URL = 'https://qm.qq.com/cgi-bin/qm/qr?k=5qSyFS9b8D1iglO-8U4LkXLX8DtMLVSj';
+const QQ_GROUP_KEY = '5qSyFS9b8D1iglO-8U4LkXLX8DtMLVSj';
+const QQ_GROUP_URL = `https://qm.qq.com/cgi-bin/qm/qr?k=${QQ_GROUP_KEY}`;
 
 const { t } = useI18n();
 const router = useRouter();
@@ -59,6 +60,15 @@ function handleOpenSourceClick(event: MouseEvent, url: string): void {
   if (!isMiniProgram.value) return;
   event.preventDefault();
   void copyText(url);
+}
+
+function handleCommunityActionClick(
+  event: MouseEvent,
+  item: (typeof communityLinks.value)[number]
+): void {
+  if (item.id === 'qq' && hostBridge.joinQQGroup(QQ_GROUP_KEY, QQ_GROUP_NUMBER)) {
+    event.preventDefault();
+  }
 }
 
 const communityLinks = computed(() => [
@@ -226,6 +236,7 @@ const openSourceList = computed(() => [
           :href="item.url"
           target="_blank"
           rel="noopener noreferrer"
+          @click="handleCommunityActionClick($event, item)"
         >
           <i class="ri-external-link-line" aria-hidden="true" />
           <span>{{ item.actionLabel }}</span>

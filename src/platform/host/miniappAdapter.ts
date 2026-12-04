@@ -503,6 +503,9 @@ export function createMiniappAdapter(): HostAdapter {
     checkAppUpdate() {
       return false;
     },
+    joinQQGroup() {
+      return false;
+    },
     getAppInfo() {
       return null;
     },

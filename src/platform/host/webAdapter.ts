@@ -86,6 +86,9 @@ export function createWebAdapter(): HostAdapter {
     checkAppUpdate() {
       return false;
     },
+    joinQQGroup() {
+      return false;
+    },
     getAppInfo() {
       return null;
     },

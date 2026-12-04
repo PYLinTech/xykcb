@@ -118,6 +118,9 @@ function createLazyMiniappAdapter(): HostAdapter {
     checkAppUpdate() {
       return false;
     },
+    joinQQGroup() {
+      return false;
+    },
     getAppInfo() {
       return null;
     },
@@ -185,6 +188,9 @@ export const hostBridge: HostAdapter = {
   },
   checkAppUpdate(): boolean {
     return resolveAdapter().checkAppUpdate();
+  },
+  joinQQGroup(groupKey: string, groupNumber?: string): boolean {
+    return resolveAdapter().joinQQGroup(groupKey, groupNumber);
   },
   getAppInfo(): XykcbAppInfo | null {
     return resolveAdapter().getAppInfo();

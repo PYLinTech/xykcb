@@ -15,6 +15,7 @@ export interface XykcbAppBridge {
   packageName: string;
   openSettings: () => boolean;
   checkUpdate: () => boolean;
+  joinQQGroup?: (groupKey: string, groupNumber?: string) => boolean;
   getAppInfo: () => XykcbAppInfo;
   syncAppearance?: (themeMode: string, brandHex: string, language: string) => void;
 }
@@ -85,6 +86,7 @@ export interface HostAdapter {
   openShareTimeline(): Promise<boolean>;
   openAppSettings(): boolean;
   checkAppUpdate(): boolean;
+  joinQQGroup(groupKey: string, groupNumber?: string): boolean;
   getAppInfo(): XykcbAppInfo | null;
   navigateAfterConsentRevoked(): void;
   resetForTest?(): void;
