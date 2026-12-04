@@ -15,7 +15,9 @@ import {
   type AppLocale,
 } from '@/i18n';
 import zhCn from '@/i18n/locales/zh-cn';
+import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
+import { getAccountAvatarInitial } from '@/utils/accountDisplay';
 import { buildDutyFreeTimeXlsxBytes, buildDutyXlsxBytes } from '@/utils/exportDuty';
 import { buildGradesXlsxBytes } from '@/utils/exportGrades';
 
@@ -418,6 +420,28 @@ describe('multi-language localization and RTL support', () => {
         expect(gradesWb).toContain('الدرجات');
         expect(dutySummary).toContain('إحصاء المناوبات');
         expect(freeSummary).toContain('إحصاء أوقات الفراغ');
+      }
+    }
+  });
+
+  it('uses active locale fallbacks for avatar initial and blank local account name', async () => {
+    setActivePinia(createPinia());
+    const authStore = useAuthStore();
+
+    for (const loc of SUPPORTED_LOCALES) {
+      await ensureLocaleLoaded(loc);
+      i18n.global.locale.value = loc;
+
+      const expectedInitial = Array.from(i18n.global.t('app.title'))[0] || 'X';
+      expect(getAccountAvatarInitial({ account: '', user: null })).toBe(expectedInitial);
+      if (loc !== 'zh-cn') {
+        expect(getAccountAvatarInitial({ account: '', user: null })).not.toBe('小');
+      }
+
+      const created = authStore.createLocalAccount({ name: '   ' });
+      expect(created.user?.name).toBe(i18n.global.t('mine.accounts.localAccountLabel'));
+      if (loc !== 'zh-cn') {
+        expect(created.user?.name).not.toBe('本地账号');
       }
     }
   });

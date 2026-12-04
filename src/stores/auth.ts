@@ -13,6 +13,7 @@ import {
 } from '@/api/types';
 import { LOCAL_SCHOOL_ID } from '@/domain/localTermPresets';
 import { DEFAULT_SCHOOLS, schoolHasCapability } from '@/domain/schoolDefaults';
+import { i18n } from '@/i18n';
 import {
   clearCachedPublicKey,
   encryptCredential,
@@ -305,7 +306,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function createLocalAccount(input: { name: string; note?: string }): StoredAccount {
-    const trimmedName = input.name.trim() || '本地账号';
+    const trimmedName =
+      input.name.trim() || i18n.global.t('mine.accounts.localAccountLabel');
     const trimmedNote = (input.note || '').trim();
     const existingIds = new Set(accounts.value.map((item) => item.id));
     let accountUid = `local_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;

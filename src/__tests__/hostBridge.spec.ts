@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AboutPane from '@/components/mine/AboutPane.vue';
+import { useToast } from '@/composables/useToast';
 import zhCnMessages from '@/i18n/locales/zh-cn';
 import {
   __isMiniappRuntimeReadyForTest,
@@ -216,13 +217,23 @@ describe('unified host bridge & UA detection', () => {
     });
     delete (window as Window).XYKCBApp;
     delete (window as Window).__xykcbHandleBack;
+    delete (window as Window).__xykcbShowExitHint;
+    useToast().toasts.value = [];
 
     initHostBridge();
     expect(typeof window.__xykcbHandleBack).toBe('function');
+    expect(typeof window.__xykcbShowExitHint).toBe('function');
     expect(hostBridge.capabilities.openAppSettings).toBe(false);
+
+    expect(window.__xykcbShowExitHint?.(2000)).toBe(true);
+    expect(useToast().toasts.value).toHaveLength(1);
+    expect(useToast().toasts.value[0]?.message).toBe(zhCnMessages.app.pressBackAgainToExit);
+    expect(useToast().toasts.value[0]?.tone).toBe('info');
+    useToast().toasts.value = [];
 
     const openSettings = vi.fn(() => true);
     const checkUpdate = vi.fn(() => true);
+    const syncAppearance = vi.fn();
     const appInfo = {
       platform: 'android',
       versionName: '5.0.0',
@@ -235,6 +246,7 @@ describe('unified host bridge & UA detection', () => {
       openSettings,
       checkUpdate,
       getAppInfo: () => appInfo,
+      syncAppearance,
     };
     window.XYKCBApp = nativeBridge;
 
@@ -250,6 +262,15 @@ describe('unified host bridge & UA detection', () => {
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(hostBridge.checkAppUpdate()).toBe(true);
     expect(hostBridge.getAppInfo()).toEqual(appInfo);
+    hostBridge.syncAppearance({
+      language: 'zh-cn',
+      themeMode: 'dark',
+      effectiveDark: true,
+      brandHex: '#34c759',
+      title: '小雨课程表',
+      animated: false,
+    });
+    expect(syncAppearance).toHaveBeenCalledWith('dark', '#34c759', 'zh-cn');
 
     const revokeObjectURL = vi.fn();
     vi.stubGlobal('URL', {

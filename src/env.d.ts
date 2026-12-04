@@ -6,6 +6,7 @@ declare global {
   interface Window {
     XYKCBApp?: XykcbAppBridge;
     __xykcbHandleBack?: () => boolean;
+    __xykcbShowExitHint?: (durationMs?: number) => boolean;
   }
 }
 

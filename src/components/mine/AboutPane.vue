@@ -29,7 +29,7 @@ function openShareTimeline(): void {
 
 const filingLinks = computed(() => [
   {
-    label: '渝公网安备50010602504942号',
+    label: `${t('mine.about.filingPsb')}渝公网安备50010602504942号`,
     url: 'https://www.beian.gov.cn/portal/registerSystemInfo?recordcode=50010602504942',
   },
   {

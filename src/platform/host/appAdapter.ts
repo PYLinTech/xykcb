@@ -1,3 +1,5 @@
+import { useToast } from '@/composables/useToast';
+import { i18n } from '@/i18n';
 import { bindHardwareBack } from '@/utils/escapeStack';
 import type {
   HostAdapter,
@@ -20,6 +22,20 @@ function getNativeBridge(): XykcbAppBridge | null {
   return bridge && bridge.isApp === true ? bridge : null;
 }
 
+function bindExitHint(): void {
+  if (typeof window === 'undefined') return;
+  window.__xykcbShowExitHint = (durationMs) => {
+    const text = String(i18n.global.t('app.pressBackAgainToExit') ?? '').trim();
+    if (!text) return false;
+    const duration =
+      typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
+        ? durationMs
+        : undefined;
+    useToast().show(text, 'info', duration);
+    return true;
+  };
+}
+
 export function createAppAdapter(): HostAdapter {
   return {
     env: 'app',
@@ -35,8 +51,11 @@ export function createAppAdapter(): HostAdapter {
     },
     init() {
       bindHardwareBack();
+      bindExitHint();
     },
-    syncAppearance() {},
+    syncAppearance(payload) {
+      getNativeBridge()?.syncAppearance?.(payload.themeMode, payload.brandHex, payload.language);
+    },
     async saveFile(
       blob: Blob,
       filename: string,

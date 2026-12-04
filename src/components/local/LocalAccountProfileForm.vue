@@ -23,7 +23,12 @@ const { t } = useI18n();
 const previewTitle = computed(() => props.name.trim() || t('login.localPreviewNamePlaceholder'));
 const previewAvatarChar = computed(() => {
   const ch = Array.from(props.name.trim())[0];
-  return ch || Array.from(t('mine.accounts.localTag'))[0] || '本';
+  return (
+    ch ||
+    Array.from(t('mine.accounts.localTag'))[0] ||
+    Array.from(t('app.title'))[0] ||
+    'X'
+  );
 });
 const previewSubtitle = computed(() => {
   const note = props.note.trim();

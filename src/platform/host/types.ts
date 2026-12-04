@@ -16,6 +16,7 @@ export interface XykcbAppBridge {
   openSettings: () => boolean;
   checkUpdate: () => boolean;
   getAppInfo: () => XykcbAppInfo;
+  syncAppearance?: (themeMode: string, brandHex: string, language: string) => void;
 }
 
 export interface HostAppearancePayload {

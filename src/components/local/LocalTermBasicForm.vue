@@ -144,7 +144,7 @@ function handleTotalWeeksInput(event: Event): void {
             type="button"
             class="stepper-btn"
             :disabled="disabled || modelValue.totalWeeks <= 1"
-            aria-label="-"
+            :aria-label="t('schedule.localTerms.decreaseWeeks')"
             @click="stepTotalWeeks(-1)"
           >
             <i class="ri-subtract-line"></i>
@@ -162,7 +162,7 @@ function handleTotalWeeksInput(event: Event): void {
             type="button"
             class="stepper-btn"
             :disabled="disabled || modelValue.totalWeeks >= 30"
-            aria-label="+"
+            :aria-label="t('schedule.localTerms.increaseWeeks')"
             @click="stepTotalWeeks(1)"
           >
             <i class="ri-add-line"></i>
