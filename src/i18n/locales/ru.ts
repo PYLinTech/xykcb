@@ -15,7 +15,6 @@ const ru: LocaleMessages = {
     all: 'Все',
     today: 'Сегодня',
     back: 'Назад',
-    copy: 'Копировать',
     copied: 'Скопировано',
     copyFailed: 'Не удалось скопировать',
     clear: 'Очистить',

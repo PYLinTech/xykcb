@@ -1,10 +1,10 @@
 export type FontKey =
   | 'system'
   | 'DingTalk-JinBuTi'
-  | 'MiSansVF'
-  | 'LXGWWenKaiScreen'
+  | 'ChildFunSans'
   | 'PingFangSanSheng'
-  | 'ChildFunSans';
+  | 'LXGWWenKaiScreen'
+  | 'MiSansVF';
 
 interface FontDefinition {
   key: FontKey;
@@ -14,10 +14,10 @@ interface FontDefinition {
 export const FONT_OPTIONS: FontDefinition[] = [
   { key: 'system', fileName: null },
   { key: 'DingTalk-JinBuTi', fileName: 'DingTalk-JinBuTi.woff2' },
-  { key: 'MiSansVF', fileName: 'MiSansVF.woff2' },
-  { key: 'LXGWWenKaiScreen', fileName: 'LXGWWenKaiScreen.woff2' },
-  { key: 'PingFangSanSheng', fileName: 'PingFangSanShengTi.woff2' },
   { key: 'ChildFunSans', fileName: 'ChildFunSans.woff2' },
+  { key: 'PingFangSanSheng', fileName: 'PingFangSanShengTi.woff2' },
+  { key: 'LXGWWenKaiScreen', fileName: 'LXGWWenKaiScreen.woff2' },
+  { key: 'MiSansVF', fileName: 'MiSansVF.woff2' },
 ];
 
 export const DEFAULT_FONT_KEY: FontKey = 'DingTalk-JinBuTi';

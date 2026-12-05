@@ -15,7 +15,6 @@ const es: LocaleMessages = {
     all: 'Todo',
     today: 'Hoy',
     back: 'Volver',
-    copy: 'Copiar',
     copied: 'Copiado',
     copyFailed: 'Error al copiar',
     clear: 'Vaciar',

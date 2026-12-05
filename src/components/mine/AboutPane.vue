@@ -226,9 +226,14 @@ const openSourceList = computed(() => [
       </div>
 
       <div class="community-actions">
-        <button type="button" class="pill-btn" @click="copyText(item.copyValue)">
+        <button
+          type="button"
+          class="pill-btn community-copy-btn"
+          :aria-label="item.value"
+          :title="item.copyValue"
+          @click="copyText(item.copyValue)"
+        >
           <i class="ri-file-copy-line" aria-hidden="true" />
-          <span>{{ t('app.copy') }}</span>
         </button>
         <a
           v-if="!isMiniProgram"
@@ -635,6 +640,21 @@ const openSourceList = computed(() => [
 
 .community-actions a.pill-btn {
   text-decoration: none;
+}
+
+.community-copy-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.community-copy-btn i {
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 @container app (max-width: 599px) {

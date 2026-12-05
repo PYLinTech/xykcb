@@ -840,6 +840,10 @@ onBeforeUnmount(() => {
 .schedule-select-btn {
   min-width: 0;
   max-width: 100%;
+  border-radius: 8px;
+  padding-inline: 9px 6px;
+  gap: 3px;
+  font-size: 12px;
 }
 
 .schedule-select-label {
@@ -849,7 +853,7 @@ onBeforeUnmount(() => {
 }
 
 .schedule-toolbar-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -859,6 +863,10 @@ onBeforeUnmount(() => {
 .schedule-terms-btn,
 .schedule-add-btn {
   flex-shrink: 0;
+  border-radius: 8px;
+  padding-inline: 9px 10px;
+  gap: 4px;
+  font-size: 12px;
 }
 
 .schedule-terms-btn i,
@@ -930,8 +938,21 @@ onBeforeUnmount(() => {
 
   .schedule-toolbar {
     height: calc(46px + var(--safe-top));
-    padding: var(--safe-top) calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
-    gap: 6px;
+    padding: var(--safe-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+    gap: 5px;
+  }
+
+  .schedule-select-btn {
+    padding-inline: 7px 4px;
+    gap: 2px;
+  }
+
+  .schedule-select-btn .dropdown-caret {
+    font-size: 13px;
+  }
+
+  .schedule-toolbar-actions {
+    gap: 5px;
   }
 
   .schedule-terms-btn,
@@ -939,6 +960,7 @@ onBeforeUnmount(() => {
     width: 30px;
     height: 30px;
     padding: 0;
+    padding-inline: 0;
     border-radius: 999px;
   }
 
