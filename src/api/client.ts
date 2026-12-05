@@ -1,7 +1,7 @@
 import { ApiError, type APIResponse } from './types';
 
 const DEFAULT_API_BASE_URL = 'https://xykcb-server.pylin.cn';
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 45_000;
 
 interface ApiAuthHooks {
   getToken: () => string | null;

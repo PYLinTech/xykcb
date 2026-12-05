@@ -268,7 +268,7 @@ async function provisionRuntime(
     if (typeof fetch !== 'function') return null;
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 35000) : null;
 
     let payload: ProvisionResponsePayload | null = null;
     try {
@@ -347,6 +347,11 @@ async function provisionRuntime(
       ['ws', wsUrl],
       ['k', sessionKey],
       ...(closeToken ? ([['c', closeToken]] as Array<[string, string]>) : []),
+      ...(typeof payload.expiresIdleSeconds === 'number' &&
+      Number.isFinite(payload.expiresIdleSeconds) &&
+      payload.expiresIdleSeconds > 0
+        ? ([['idle', String(Math.round(payload.expiresIdleSeconds))]] as Array<[string, string]>)
+        : []),
       ...buildPendingAppearanceEntries(),
     ]);
 
@@ -376,14 +381,22 @@ async function ensureBridgeRuntime(
   act: BridgeActionIntent
 ): Promise<import('../miniappBridgeRuntime').MiniappBridgeRuntime | null> {
   if (!isMiniProgramEnv()) return null;
-  if (runtimeInstance && !runtimeInstance.isTerminated()) {
-    const actQuery = encodeQueryParams([
-      ['mode', 'act'],
-      ['act', act],
-      ...buildPendingAppearanceEntries(),
-    ]);
-    await invokeMiniProgramNavigateTo(`/pages/bridge/bridge?${actQuery}`);
-    return runtimeInstance;
+  if (runtimeInstance) {
+    if (runtimeInstance.isTerminated() || runtimeInstance.isIdleExpired()) {
+      releaseActiveRuntime({ deleteRemote: !runtimeInstance.isTerminated() });
+    } else {
+      const ready = runtimeInstance.isReady() ? true : await runtimeInstance.ensureConnected(4000);
+      if (ready && runtimeInstance && !runtimeInstance.isTerminated() && !runtimeInstance.isIdleExpired()) {
+        const actQuery = encodeQueryParams([
+          ['mode', 'act'],
+          ['act', act],
+          ...buildPendingAppearanceEntries(),
+        ]);
+        await invokeMiniProgramNavigateTo(`/pages/bridge/bridge?${actQuery}`);
+        return runtimeInstance;
+      }
+      releaseActiveRuntime({ deleteRemote: false });
+    }
   }
   return provisionRuntime(act);
 }

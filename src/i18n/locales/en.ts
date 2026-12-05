@@ -405,7 +405,7 @@ const en: LocaleMessages = {
       wallpaperBlur: 'Background Blur',
       wallpaperSaved: 'Custom wallpaper applied',
       wallpaperInvalidFile: 'Please choose an image file',
-      wallpaperTooLarge: 'Image is too large (max 20 MB)',
+      wallpaperTooLarge: 'Image is too large (max 50 MB)',
       wallpaperSaveFailed: 'Failed to save wallpaper, please try a smaller image',
       colors: {
         freedomOrange: 'Sunset Orange',

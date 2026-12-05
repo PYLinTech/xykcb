@@ -22,11 +22,11 @@ import type {
 } from './host/types';
 
 const CHUNK_SIZE_BYTES = 131072; // 128 KiB
-const MAX_CHUNK_SIZE_BYTES = 262144; // 256 KiB
+const MAX_CHUNK_SIZE_BYTES = 524288; // 512 KiB
 const WINDOW_CHUNKS = 8;
 const ACK_EVERY_CHUNKS = 4;
 const RECONNECT_DELAYS_MS = [400, 1000, 2000, 4000, 8000];
-const DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const TRANSFER_IDLE_TIMEOUT_MS = 30000;
 const FILE_HANDOFF_TIMEOUT_MS = 300000;
 const INTERACTIVE_REQ_TIMEOUT_MS = 120000;
@@ -59,6 +59,7 @@ interface IncomingUpload {
 
 interface PendingInteractiveRequest<T> {
   reqId: string;
+  maxBytes?: number;
   resolve: (val: T) => void;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -73,6 +74,7 @@ export class MiniappBridgeRuntime {
   private consecutivePreOpenCloses = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastActivityAt = Date.now();
   private readonly idleTimeoutMs: number;
   private onVisibilityChange: (() => void) | null = null;
   private onOnline: (() => void) | null = null;
@@ -108,6 +110,7 @@ export class MiniappBridgeRuntime {
 
   start(): void {
     if (this.terminated) return;
+    this.lastActivityAt = Date.now();
     this.bindLifecycleListeners();
     this.connect();
     this.touchActivity();
@@ -115,6 +118,22 @@ export class MiniappBridgeRuntime {
 
   isTerminated(): boolean {
     return this.terminated;
+  }
+
+  private hasActiveWork(): boolean {
+    return (
+      this.outgoingTransfers.size > 0 ||
+      this.incomingUploads.size > 0 ||
+      this.pendingPickRequests.size > 0 ||
+      this.pendingScanRequests.size > 0
+    );
+  }
+
+  isIdleExpired(): boolean {
+    if (this.terminated || this.idleTimeoutMs <= 0 || this.hasActiveWork()) {
+      return false;
+    }
+    return Date.now() - this.lastActivityAt >= this.idleTimeoutMs;
   }
 
   isReady(): boolean {
@@ -311,6 +330,7 @@ export class MiniappBridgeRuntime {
     return new Promise<PickImageResult>((resolve) => {
       const entry: PendingInteractiveRequest<PickImageResult> = {
         reqId,
+        maxBytes,
         resolve,
         timer: setTimeout(() => {
           this.pendingPickRequests.delete(reqId);
@@ -506,6 +526,11 @@ export class MiniappBridgeRuntime {
     }
     this.onVisibilityChange = () => {
       if (document.visibilityState === 'visible' && !this.terminated) {
+        if (this.isIdleExpired()) {
+          this.destroy();
+          this.onIdleRelease?.();
+          return;
+        }
         this.reconnectAttempt = 0;
         this.connect();
       }
@@ -540,16 +565,12 @@ export class MiniappBridgeRuntime {
 
   private touchActivity(): void {
     if (this.terminated || this.idleTimeoutMs <= 0) return;
+    this.lastActivityAt = Date.now();
     this.clearIdleTimer();
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       if (this.terminated) return;
-      const busy =
-        this.outgoingTransfers.size > 0 ||
-        this.incomingUploads.size > 0 ||
-        this.pendingPickRequests.size > 0 ||
-        this.pendingScanRequests.size > 0;
-      if (busy) {
+      if (this.hasActiveWork()) {
         this.touchActivity();
         return;
       }
@@ -750,10 +771,14 @@ export class MiniappBridgeRuntime {
     const sha256 = typeof msg.sha256 === 'string' ? msg.sha256.toLowerCase() : '';
     const mac = typeof msg.mac === 'string' ? msg.mac.toLowerCase() : '';
 
+    const effectiveMaxBytes =
+      typeof req.maxBytes === 'number' && req.maxBytes > 0
+        ? req.maxBytes
+        : DEFAULT_MAX_UPLOAD_BYTES;
     if (
       msg.v !== 2 ||
       size <= 0 ||
-      size > DEFAULT_MAX_UPLOAD_BYTES ||
+      size > effectiveMaxBytes ||
       chunkSize <= 0 ||
       chunkSize > MAX_CHUNK_SIZE_BYTES ||
       totalChunks !== Math.ceil(size / chunkSize) ||

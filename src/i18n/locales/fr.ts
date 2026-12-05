@@ -405,7 +405,7 @@ const fr: LocaleMessages = {
       wallpaperBlur: 'Flou',
       wallpaperSaved: "Fond d'écran appliqué",
       wallpaperInvalidFile: 'Veuillez sélectionner un fichier image',
-      wallpaperTooLarge: 'Image trop volumineuse (20 Mo max)',
+      wallpaperTooLarge: 'Image trop volumineuse (50 Mo max)',
       wallpaperSaveFailed: 'Impossible d’enregistrer l’image, essayez un fichier plus léger',
       colors: {
         freedomOrange: 'Orange liberté',

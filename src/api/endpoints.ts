@@ -75,7 +75,7 @@ export function getSchedule(params?: {
       scope: params?.scope,
       refresh: params?.refresh ? 1 : undefined,
     },
-    timeoutMs: params?.scope === 'all' ? 90_000 : undefined,
+    timeoutMs: params?.scope === 'all' ? 110_000 : undefined,
     overrideToken: params?.token,
     overrideCredential: params?.credential,
     onSessionRefreshed: params?.onSessionRefreshed,

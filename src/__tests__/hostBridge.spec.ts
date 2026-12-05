@@ -448,7 +448,8 @@ describe('unified host bridge & UA detection', () => {
       invokeCalls.some(
         (c) =>
           c.name === 'navigateTo' &&
-          String(c.arg.url).includes('/pages/bridge/bridge?mode=relay&act=save_doc&')
+          String(c.arg.url).includes('/pages/bridge/bridge?mode=relay&act=save_doc&') &&
+          String(c.arg.url).includes('&idle=180')
       )
     ).toBe(true);
     const ws = FakeWebSocket.instances[0]!;
@@ -803,5 +804,190 @@ describe('unified host bridge & UA detection', () => {
       mp.unmount();
       delete (window as unknown as { WeixinJSBridge?: unknown }).WeixinJSBridge;
     }
+  });
+
+  it('reprovisions bridge on wall-clock idle expiry and pre-act connection failure', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T03:00:00Z'));
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 MicroMessenger/8.0 miniProgram',
+    });
+    vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
+    const navUrls: string[] = [];
+    (window as unknown as { WeixinJSBridge?: unknown }).WeixinJSBridge = {
+      invoke: vi.fn(
+        (
+          _api: string,
+          payload: { name: string; arg: { url?: string } },
+          cb?: (res?: { errMsg?: string }) => void
+        ) => {
+          if (payload.name === 'navigateTo' && payload.arg?.url) {
+            navUrls.push(payload.arg.url);
+          }
+          cb?.({ errMsg: 'invokeMiniProgramAPI:ok' });
+        }
+      ),
+    };
+
+    let roomSeq = 0;
+    const deletedRooms: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = String(init?.method || 'GET').toUpperCase();
+        if (method === 'POST' && input.includes('/api/v1/miniapp/bridge/session')) {
+          roomSeq += 1;
+          return new Response(
+            JSON.stringify({
+              code: 'OK',
+              data: {
+                roomId: `room_reprov_${roomSeq}`,
+                hostToken: 'host_token_1234567890abcdef',
+                webToken: 'web_token_1234567890abcdef',
+                closeToken: `close_token_${roomSeq}`,
+                sessionKey: SESSION_KEY,
+                wsUrl: 'wss://repeater.pylin.cn/ws',
+                expiresIdleSeconds: 180,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (method === 'DELETE' && input.includes('/api/v1/miniapp/bridge/session')) {
+          deletedRooms.push(String(init?.body || ''));
+          return new Response(JSON.stringify({ code: 'OK' }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      })
+    );
+
+    initHostBridge();
+    __setMiniappIdleTimeoutForTest(60_000);
+
+    // 1. Provision initial room and complete handshake
+    const scan1 = hostBridge.scanQr();
+    for (let i = 0; i < 20 && FakeWebSocket.instances.length < 1; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const ws1 = FakeWebSocket.instances[0]!;
+    ws1.emitOpen();
+    for (let i = 0; i < 20 && ws1.sent.length === 0; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const hello1 = JSON.parse(String(ws1.sent[0])) as { nonce: string };
+    const ack1 = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalHelloAck('room_reprov_1', 'host', hello1.nonce)
+    );
+    ws1.emitMessage(
+      JSON.stringify({ v: 2, type: 'hello_ack', role: 'host', nonce: hello1.nonce, mac: ack1 })
+    );
+    for (let i = 0; i < 20 && !__isMiniappRuntimeReadyForTest(); i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const req1 = ws1.sent
+      .filter((s): s is string => typeof s === 'string')
+      .map((s) => JSON.parse(s) as { type: string; reqId?: string })
+      .find((m) => m.type === 'req_scan_qr')!;
+    const qrMac1 = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalQrResult('room_reprov_1', req1.reqId!, 'QR1')
+    );
+    ws1.emitMessage(
+      JSON.stringify({ v: 2, type: 'scan_qr_result', reqId: req1.reqId, rawValue: 'QR1', mac: qrMac1 })
+    );
+    expect(await scan1).toEqual({ status: 'ok', rawValue: 'QR1' });
+
+    // 2. Simulate OS suspending timers while wall clock jumps past idleTimeoutMs
+    vi.setSystemTime(new Date('2026-12-06T03:02:00Z'));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    expect(__isMiniappRuntimeReadyForTest()).toBe(false);
+    expect(deletedRooms.some((b) => b.includes('room_reprov_1'))).toBe(true);
+
+    // 3. Next action automatically provisions a fresh relay room instead of reusing the dead one
+    const navCountBeforeReprov = navUrls.length;
+    const scan2 = hostBridge.scanQr();
+    for (let i = 0; i < 20 && FakeWebSocket.instances.length < 2; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(navUrls.slice(navCountBeforeReprov).some((u) => u.includes('mode=relay') && u.includes('room_reprov_2'))).toBe(true);
+
+    const ws2 = FakeWebSocket.instances[1]!;
+    ws2.emitOpen();
+    for (let i = 0; i < 20 && ws2.sent.length === 0; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const hello2 = JSON.parse(String(ws2.sent[0])) as { nonce: string };
+    const ack2 = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalHelloAck('room_reprov_2', 'host', hello2.nonce)
+    );
+    ws2.emitMessage(
+      JSON.stringify({ v: 2, type: 'hello_ack', role: 'host', nonce: hello2.nonce, mac: ack2 })
+    );
+    for (let i = 0; i < 20 && !__isMiniappRuntimeReadyForTest(); i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const req2 = ws2.sent
+      .filter((s): s is string => typeof s === 'string')
+      .map((s) => JSON.parse(s) as { type: string; reqId?: string })
+      .find((m) => m.type === 'req_scan_qr')!;
+    const qrMac2 = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalQrResult('room_reprov_2', req2.reqId!, 'QR2')
+    );
+    ws2.emitMessage(
+      JSON.stringify({ v: 2, type: 'scan_qr_result', reqId: req2.reqId, rawValue: 'QR2', mac: qrMac2 })
+    );
+    expect(await scan2).toEqual({ status: 'ok', rawValue: 'QR2' });
+
+    // 4. If an unready socket stalls past ensureConnected(4000), ensureBridgeRuntime reprovisions instead of jumping to mode=act
+    ws2.readyState = FakeWebSocket.CLOSED;
+    ws2.close(1006);
+    const navCountBeforeStall = navUrls.length;
+    const scan3 = hostBridge.scanQr();
+    await vi.advanceTimersByTimeAsync(4100);
+    for (let i = 0; i < 20 && FakeWebSocket.instances.length < 4; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(navUrls.slice(navCountBeforeStall).some((u) => u.includes('mode=act'))).toBe(false);
+    expect(navUrls.slice(navCountBeforeStall).some((u) => u.includes('mode=relay') && u.includes('room_reprov_3'))).toBe(true);
+    const ws3 = FakeWebSocket.instances.at(-1)!;
+    ws3.emitOpen();
+    for (let i = 0; i < 20 && ws3.sent.length === 0; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const hello3 = JSON.parse(String(ws3.sent[0])) as { nonce: string };
+    const ack3 = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalHelloAck('room_reprov_3', 'host', hello3.nonce)
+    );
+    ws3.emitMessage(
+      JSON.stringify({ v: 2, type: 'hello_ack', role: 'host', nonce: hello3.nonce, mac: ack3 })
+    );
+    for (let i = 0; i < 20 && !__isMiniappRuntimeReadyForTest(); i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const req3 = ws3.sent
+      .filter((s): s is string => typeof s === 'string')
+      .map((s) => JSON.parse(s) as { type: string; reqId?: string })
+      .find((m) => m.type === 'req_scan_qr')!;
+    const qrMac3 = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalQrResult('room_reprov_3', req3.reqId!, 'QR3')
+    );
+    ws3.emitMessage(
+      JSON.stringify({ v: 2, type: 'scan_qr_result', reqId: req3.reqId, rawValue: 'QR3', mac: qrMac3 })
+    );
+    expect(await scan3).toEqual({ status: 'ok', rawValue: 'QR3' });
+
+    delete (window as unknown as { WeixinJSBridge?: unknown }).WeixinJSBridge;
   });
 });

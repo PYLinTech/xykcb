@@ -405,7 +405,7 @@ const ar: LocaleMessages = {
       wallpaperBlur: 'ضبابية الخلفية',
       wallpaperSaved: 'تم تطبيق الخلفية المخصصة',
       wallpaperInvalidFile: 'يرجى اختيار ملف صورة',
-      wallpaperTooLarge: 'حجم الصورة كبير جداً (الحد الأقصى 20 ميجابايت)',
+      wallpaperTooLarge: 'حجم الصورة كبير جداً (الحد الأقصى 50 ميجابايت)',
       wallpaperSaveFailed: 'تعذّر حفظ الخلفية، جرّب صورة أصغر حجماً',
       colors: {
         freedomOrange: 'برتقالي حر',

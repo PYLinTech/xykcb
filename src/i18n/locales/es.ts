@@ -405,7 +405,7 @@ const es: LocaleMessages = {
       wallpaperBlur: 'Desenfoque',
       wallpaperSaved: 'Fondo personalizado aplicado',
       wallpaperInvalidFile: 'Selecciona un archivo de imagen válido',
-      wallpaperTooLarge: 'La imagen supera el máximo permitido (20 MB)',
+      wallpaperTooLarge: 'La imagen supera el máximo permitido (50 MB)',
       wallpaperSaveFailed: 'No se pudo guardar el fondo; prueba con una imagen más ligera',
       colors: {
         freedomOrange: 'Naranja libre',

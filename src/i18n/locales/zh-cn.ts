@@ -401,7 +401,7 @@ const zhCn = {
       wallpaperBlur: '背景模糊',
       wallpaperSaved: '已应用自定义壁纸',
       wallpaperInvalidFile: '请选择图片格式的文件',
-      wallpaperTooLarge: '图片体积过大，请选择 20MB 以内的图片',
+      wallpaperTooLarge: '图片体积过大，请选择 50MB 以内的图片',
       wallpaperSaveFailed: '壁纸保存失败，请尝试换一张较小的图片',
       colors: {
         freedomOrange: '自由橙',

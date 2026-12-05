@@ -405,7 +405,7 @@ const ru: LocaleMessages = {
       wallpaperBlur: 'Размытие фона',
       wallpaperSaved: 'Свои обои применены',
       wallpaperInvalidFile: 'Выберите файл изображения',
-      wallpaperTooLarge: 'Файл слишком большой (максимум 20 МБ)',
+      wallpaperTooLarge: 'Файл слишком большой (максимум 50 МБ)',
       wallpaperSaveFailed: 'Не удалось сохранить обои, попробуйте файл поменьше',
       colors: {
         freedomOrange: 'Яркий апельсин',
