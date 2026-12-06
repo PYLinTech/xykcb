@@ -95,7 +95,8 @@ onBeforeUnmount(() => {
 const appStageDirection = ref<'next' | 'prev'>('next');
 const hasRootSwitched = ref(false);
 const lastLoginWasAddMode = ref(
-  route.name === 'login' && (route.query.mode === 'add' || route.query.local === '1')
+  route.name === 'login' &&
+    (route.query.mode === 'add' || route.query.local === '1' || route.query.ai === '1')
 );
 const lastOnboardingWasPreview = ref(
   route.name === 'onboarding' && route.query.preview === '1'
@@ -112,13 +113,15 @@ watch(
       route.path,
       route.query.mode,
       route.query.local,
+      route.query.ai,
       route.query.preview,
     ] as const,
   (
-    [nextStandalone, nextKey, nextPath, nextMode, nextLocal, nextPreview],
+    [nextStandalone, nextKey, nextPath, nextMode, nextLocal, nextAi, nextPreview],
     [prevStandalone, prevKey]
   ) => {
-    const nextIsAdd = nextKey === 'login' && (nextMode === 'add' || nextLocal === '1');
+    const nextIsAdd =
+      nextKey === 'login' && (nextMode === 'add' || nextLocal === '1' || nextAi === '1');
     const nextIsPreview = nextKey === 'onboarding' && nextPreview === '1';
 
     if (nextStandalone !== prevStandalone || (nextStandalone && nextKey !== prevKey)) {

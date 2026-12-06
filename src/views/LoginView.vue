@@ -699,9 +699,13 @@ onBeforeUnmount(() => {
 
 .login-top-nav {
   position: absolute;
-  top: 20px;
-  inset-inline-start: 24px;
+  top: calc(16px + var(--safe-top));
+  inset-inline-start: calc(24px + var(--safe-left));
   z-index: 5;
+}
+
+:where([dir='rtl']) .login-top-nav {
+  inset-inline-start: calc(24px + var(--safe-right));
 }
 
 .login-nav-fade-enter-active,
@@ -723,7 +727,13 @@ onBeforeUnmount(() => {
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
-  padding: 48px 36px;
+  padding:
+    calc(64px + var(--safe-top))
+    calc(36px + var(--safe-right))
+    calc(48px + var(--safe-bottom) + var(--ime-height))
+    calc(36px + var(--safe-left));
+  scroll-padding-top: calc(64px + var(--safe-top));
+  scroll-padding-bottom: calc(32px + var(--safe-bottom) + var(--ime-height));
 }
 
 .login-stage {
@@ -1231,8 +1241,21 @@ onBeforeUnmount(() => {
 }
 
 @container app (max-width: 899px) {
+  .login-top-nav {
+    top: calc(12px + var(--safe-top));
+    inset-inline-start: calc(18px + var(--safe-left));
+  }
+
+  :where([dir='rtl']) .login-top-nav {
+    inset-inline-start: calc(18px + var(--safe-right));
+  }
+
   .login-layout {
-    padding: calc(48px + var(--safe-top)) calc(24px + var(--safe-right)) calc(32px + var(--safe-bottom) + var(--ime-height)) calc(24px + var(--safe-left));
+    padding:
+      calc(64px + var(--safe-top))
+      calc(24px + var(--safe-right))
+      calc(36px + var(--safe-bottom) + var(--ime-height))
+      calc(24px + var(--safe-left));
   }
 
   .login-stage {

@@ -90,23 +90,51 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/downloads/') || url.pathname.startsWith('/ai-import/') || url.pathname.endsWith('.apk')) return;
 
+  const isHtmlResponse = (res) => {
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    return ct.includes('text/html');
+  };
+
+  const isValidAssetResponse = (pathname, res) => {
+    if (!res || !res.ok) return false;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) return false;
+    const lower = pathname.toLowerCase();
+    if (lower.endsWith('.js') || lower.endsWith('.mjs')) {
+      return ct.includes('javascript') || ct.includes('ecmascript');
+    }
+    if (lower.endsWith('.css')) {
+      return ct.includes('text/css');
+    }
+    if (lower.endsWith('.wasm')) {
+      return ct.includes('application/wasm');
+    }
+    return true;
+  };
+
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const networkFetch = fetch('/index.html', { cache: 'no-cache' })
-          .then((res) => {
-            if (res && res.ok) {
-              cache.put('/index.html', res.clone()).catch(() => undefined);
-            }
-            return res;
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 3000) : null;
+        try {
+          const res = await fetch('/index.html', {
+            cache: 'no-cache',
+            signal: controller ? controller.signal : undefined,
           });
-        const cached = await cache.match('/index.html');
-        if (cached) {
-          event.waitUntil(networkFetch.catch(() => undefined));
-          return cached;
+          if (res && res.ok && isHtmlResponse(res)) {
+            cache.put('/index.html', res.clone()).catch(() => undefined);
+            return res;
+          }
+        } catch {
+          // fall back to cached shell when offline or timed out
+        } finally {
+          if (timer !== null) clearTimeout(timer);
         }
-        return networkFetch;
+        const cached = await cache.match('/index.html');
+        if (cached) return cached;
+        return fetch('/index.html', { cache: 'no-cache' });
       })()
     );
     return;
@@ -122,8 +150,12 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         const res = await fetch(request);
-        if (res && res.ok) {
+        if (isValidAssetResponse(url.pathname, res)) {
           cache.put(request, res.clone()).catch(() => undefined);
+          return res;
+        }
+        if (res && isHtmlResponse(res)) {
+          return new Response('Asset not found', { status: 404, statusText: 'Not Found' });
         }
         return res;
       })

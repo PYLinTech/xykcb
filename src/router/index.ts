@@ -1,4 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import {
+  isChunkLoadError,
+  recoverFromChunkError,
+  setPendingChunkRecoveryTarget,
+} from '@/platform/chunkRecovery';
 import { hasCompletedOnboarding } from '@/platform/onboardingState';
 import { useAuthStore } from '@/stores/auth';
 import ScheduleView from '@/views/ScheduleView.vue';
@@ -104,7 +109,18 @@ router.beforeEach((to) => {
       replace: true,
     };
   }
+  setPendingChunkRecoveryTarget(to.fullPath);
   return true;
+});
+
+router.afterEach(() => {
+  setPendingChunkRecoveryTarget('');
+});
+
+router.onError((err, to) => {
+  if (isChunkLoadError(err)) {
+    recoverFromChunkError(to?.fullPath);
+  }
 });
 
 export default router;

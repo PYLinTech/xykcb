@@ -3,6 +3,7 @@ import { createApp } from 'vue';
 import '@/assets/remixicon/remixicon.subset.css';
 import '@/styles/tokens.css';
 import '@/styles/base.css';
+import { installChunkErrorRecovery } from '@/platform/chunkRecovery';
 import { initHostBridge } from '@/platform/host';
 import { registerServiceWorker } from '@/platform/registerSw';
 import { activateCurrentAccount } from '@/stores/accountSession';
@@ -48,6 +49,7 @@ function hasLegacyV4Storage(): boolean {
 initHostBridge();
 
 const app = createApp(App);
+installChunkErrorRecovery(app);
 const pinia = createPinia();
 
 app.use(pinia);
