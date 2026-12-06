@@ -4,6 +4,7 @@ import { bindHardwareBack } from '@/utils/escapeStack';
 import type {
   HostAdapter,
   HostCapabilities,
+  PickFileResult,
   PickImageResult,
   SaveFileOptions,
   SaveFileResult,
@@ -44,6 +45,7 @@ export function createAppAdapter(): HostAdapter {
         openAppSettings: Boolean(getNativeBridge()),
         nativeSaveFile: false,
         nativePickImage: false,
+        nativePickFile: false,
         nativeScanQr: false,
         shareTimeline: false,
         stayInShellOnRevoke: true,
@@ -69,6 +71,9 @@ export function createAppAdapter(): HostAdapter {
       return { ok, handledByHost: ok && Boolean(getNativeBridge()) };
     },
     pickImage(): Promise<PickImageResult> {
+      return Promise.resolve({ status: 'unsupported' });
+    },
+    pickFile(): Promise<PickFileResult> {
       return Promise.resolve({ status: 'unsupported' });
     },
     scanQr(): Promise<ScanQrResult> {

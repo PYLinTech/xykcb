@@ -4,14 +4,17 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import * as endpoints from '@/api/endpoints';
 import type { CaptchaChallenge, TermConfig } from '@/api/types';
+import AiImportWizard from '@/components/local/AiImportWizard.vue';
 import LocalAccountWizard from '@/components/local/LocalAccountWizard.vue';
 import AppLogo from '@/components/ui/AppLogo.vue';
 import { pauseBackdropTemporarily } from '@/composables/useAnimationPause';
 import { useBackClose, useEscapeClose } from '@/composables/useEscapeClose';
 import { useToast } from '@/composables/useToast';
+import type { NormalizedAiImportAccount } from '@/domain/aiImportCodec';
 import { DEFAULT_SCHOOLS, resolveSchoolName } from '@/domain/schoolDefaults';
 import {
   completeLoginSession,
+  createImportedLocalAccountSession,
   createLocalAccountSession,
   switchActiveAccount,
 } from '@/stores/accountSession';
@@ -30,14 +33,24 @@ const toast = useToast();
 const authStore = useAuthStore();
 const settingsStore = useSettingsStore();
 
+type LoginViewMode = 'login' | 'local' | 'ai-import';
+
 const isAddMode = computed(() => route.query.mode === 'add');
-const isLocalCreateMode = ref(route.query.local === '1');
+const viewMode = ref<LoginViewMode>(
+  route.query.local === '1' ? 'local' : route.query.ai === '1' ? 'ai-import' : 'login'
+);
 const localModeDirection = ref<'next' | 'prev'>('next');
 const localModeTransitionName = computed(() =>
   localModeDirection.value === 'next' ? 'tab-switch-next' : 'tab-switch-prev'
 );
 const loginHeadingKey = computed(() =>
-  isLocalCreateMode.value ? 'local' : isAddMode.value ? 'add' : 'login'
+  viewMode.value === 'local'
+    ? 'local'
+    : viewMode.value === 'ai-import'
+      ? 'ai-import'
+      : isAddMode.value
+        ? 'add'
+        : 'login'
 );
 
 const initialQuerySchool = typeof route.query.school === 'string' ? route.query.school.trim() : '';
@@ -154,8 +167,10 @@ useEscapeClose(
 useBackClose(
   () =>
     !submitting.value &&
-    isLocalCreateMode.value &&
-    (route.query.local !== '1' || authStore.isLoggedIn || Boolean(window.history.state?.back)),
+    viewMode.value !== 'login' &&
+    ((route.query.local !== '1' && route.query.ai !== '1') ||
+      authStore.isLoggedIn ||
+      Boolean(window.history.state?.back)),
   30,
   goBack
 );
@@ -267,13 +282,32 @@ function openLocalCreate(): void {
   accountDropdownOpen.value = false;
   pauseBackdropTemporarily(420);
   localModeDirection.value = 'next';
-  isLocalCreateMode.value = true;
+  viewMode.value = 'local';
+}
+
+function openAiImport(): void {
+  if (submitting.value) return;
+  schoolDropdownOpen.value = false;
+  accountDropdownOpen.value = false;
+  pauseBackdropTemporarily(420);
+  localModeDirection.value = 'next';
+  viewMode.value = 'ai-import';
 }
 
 function handleLocalComplete(payload: { name: string; note: string; term: TermConfig }): void {
   if (submitting.value) return;
   createLocalAccountSession(payload);
   toast.success(t('login.localCreated'));
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/schedule';
+  void router.replace(redirect.startsWith('/') ? redirect : '/schedule');
+}
+
+function handleAiImportComplete(payload: NormalizedAiImportAccount): void {
+  if (submitting.value) return;
+  const res = createImportedLocalAccountSession(payload);
+  toast.success(
+    t('login.aiImportSuccess', { terms: res.termCount, courses: res.courseCount })
+  );
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/schedule';
   void router.replace(redirect.startsWith('/') ? redirect : '/schedule');
 }
@@ -313,10 +347,13 @@ function handleQuickSwitchSaved(acc: StoredAccount): void {
 
 function goBack(): void {
   if (submitting.value) return;
-  if (isLocalCreateMode.value && route.query.local !== '1') {
+  if (
+    (viewMode.value === 'local' && route.query.local !== '1') ||
+    (viewMode.value === 'ai-import' && route.query.ai !== '1')
+  ) {
     pauseBackdropTemporarily(420);
     localModeDirection.value = 'prev';
-    isLocalCreateMode.value = false;
+    viewMode.value = 'login';
     return;
   }
   if (window.history.state?.back) {
@@ -361,7 +398,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="login-root login-surface">
     <Transition name="login-nav-fade">
-      <div v-if="authStore.isLoggedIn || isLocalCreateMode" class="login-top-nav">
+      <div v-if="authStore.isLoggedIn || viewMode !== 'login'" class="login-top-nav">
         <button type="button" class="pill-btn" :disabled="submitting" @click="goBack">
           <i class="ri-arrow-left-s-line"></i>
           <span>{{ t('app.back') }}</span>
@@ -395,11 +432,13 @@ onBeforeUnmount(() => {
               <Transition :name="localModeTransitionName" mode="out-in">
                 <h1 :key="loginHeadingKey" class="login-heading">
                   {{
-                    isLocalCreateMode
+                    viewMode === 'local'
                       ? t('login.localTitle')
-                      : isAddMode
-                        ? t('login.addAccountTitle')
-                        : t('login.title')
+                      : viewMode === 'ai-import'
+                        ? t('login.aiImportTitle')
+                        : isAddMode
+                          ? t('login.addAccountTitle')
+                          : t('login.title')
                   }}
                 </h1>
               </Transition>
@@ -407,7 +446,7 @@ onBeforeUnmount(() => {
 
             <Transition :name="localModeTransitionName" mode="out-in">
               <form
-                v-if="!isLocalCreateMode"
+                v-if="viewMode === 'login'"
                 key="login-form"
                 class="login-form"
                 @submit.prevent="handleSubmit"
@@ -597,22 +636,42 @@ onBeforeUnmount(() => {
                 <span>{{ submitting ? t('login.submitting') : t('login.submit') }}</span>
               </button>
 
-              <button
-                type="button"
-                class="local-entry-btn"
-                :disabled="submitting"
-                @click="openLocalCreate"
-              >
-                <i class="ri-user-add-line" aria-hidden="true"></i>
-                <span>{{ t('login.createLocalEntry') }}</span>
-              </button>
+              <div class="local-entry-row">
+                <button
+                  type="button"
+                  class="local-entry-btn"
+                  :disabled="submitting"
+                  @click="openLocalCreate"
+                >
+                  <i class="ri-user-add-line" aria-hidden="true"></i>
+                  <span>{{ t('login.createLocalEntry') }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="local-entry-btn"
+                  :disabled="submitting"
+                  @click="openAiImport"
+                >
+                  <i class="ri-sparkling-line" aria-hidden="true"></i>
+                  <span>{{ t('login.aiImportEntry') }}</span>
+                </button>
+              </div>
             </form>
 
               <LocalAccountWizard
-                v-else
+                v-else-if="viewMode === 'local'"
                 key="local-wizard"
                 :disabled="submitting"
                 @complete="handleLocalComplete"
+                @cancel="goBack"
+              />
+
+              <AiImportWizard
+                v-else
+                key="ai-import-wizard"
+                :disabled="submitting"
+                @complete="handleAiImportComplete"
                 @cancel="goBack"
               />
             </Transition>
@@ -1087,9 +1146,17 @@ onBeforeUnmount(() => {
   transform: scale(0.985);
 }
 
+.local-entry-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
 .local-entry-btn {
-  width: 100%;
   height: 36px;
+  padding: 0 8px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;

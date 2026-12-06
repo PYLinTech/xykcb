@@ -4,6 +4,8 @@ import type {
   HostAdapter,
   HostAppearancePayload,
   HostCapabilities,
+  PickFileOptions,
+  PickFileResult,
   PickImageResult,
   SaveFileOptions,
   SaveFileResult,
@@ -28,13 +30,14 @@ interface ProvisionResponsePayload {
   expiresIdleSeconds?: number;
 }
 
-type BridgeActionIntent = 'save_doc' | 'save_image' | 'pick_image' | 'scan_qr';
+type BridgeActionIntent = 'save_doc' | 'save_image' | 'pick_image' | 'pick_file' | 'scan_qr';
 
 const DEFAULT_API_BASE_URL = 'https://xykcb-server.pylin.cn';
 const MINIAPP_CAPS: HostCapabilities = {
   openAppSettings: false,
   nativeSaveFile: true,
   nativePickImage: true,
+  nativePickFile: true,
   nativeScanQr: true,
   shareTimeline: true,
   stayInShellOnRevoke: true,
@@ -498,6 +501,11 @@ export function createMiniappAdapter(): HostAdapter {
       const rt = await ensureBridgeRuntime('pick_image');
       if (!rt) return { status: 'error', message: 'NOT_CONFIGURED' };
       return rt.pickImage(maxBytes);
+    },
+    async pickFile(options?: PickFileOptions): Promise<PickFileResult> {
+      const rt = await ensureBridgeRuntime('pick_file');
+      if (!rt) return { status: 'error', message: 'NOT_CONFIGURED' };
+      return rt.pickFile(options);
     },
     async scanQr(): Promise<ScanQrResult> {
       const rt = await ensureBridgeRuntime('scan_qr');

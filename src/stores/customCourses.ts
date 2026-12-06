@@ -160,6 +160,57 @@ export const useCustomCoursesStore = defineStore('customCourses', () => {
     return normalized;
   }
 
+  function bulkAdd(
+    accountId: string,
+    drafts: Array<Omit<CustomCourseItem, 'id' | 'type' | 'targetHash' | 'updatedAt'>>
+  ): number {
+    if (!accountId || !Array.isArray(drafts) || drafts.length === 0) return 0;
+
+    const now = Date.now();
+    const next: CustomCourseStoreMap = { ...storeMap.value };
+    const accountTerms: Record<string, CustomCourseItem[]> = { ...(next[accountId] || {}) };
+    const clonedTermIds = new Set<string>();
+    let addedCount = 0;
+
+    for (const draft of drafts) {
+      const termId = String(draft.termId || '').trim();
+      const name = String(draft.name || '').trim();
+      const rawWd = Number(draft.weekday);
+      const weekday = Number.isFinite(rawWd) && rawWd >= 1 && rawWd <= 7 ? Math.floor(rawWd) : 0;
+      const weeks = normalizeSortedNumbers(draft.weeks);
+      const sections = normalizeSortedNumbers(draft.sections);
+      if (!termId || !name || !weekday || weeks.length === 0 || sections.length === 0) {
+        continue;
+      }
+
+      if (!clonedTermIds.has(termId)) {
+        accountTerms[termId] = accountTerms[termId] ? [...accountTerms[termId]!] : [];
+        clonedTermIds.add(termId);
+      }
+      accountTerms[termId]!.push({
+        id: createCustomCourseId(),
+        type: 'add',
+        targetHash: '',
+        termId,
+        name,
+        location: String(draft.location || '').trim(),
+        teacher: String(draft.teacher || '').trim(),
+        weeks,
+        weekday,
+        sections,
+        updatedAt: now,
+      });
+      addedCount += 1;
+    }
+
+    if (addedCount > 0) {
+      next[accountId] = accountTerms;
+      storeMap.value = next;
+      saveAccountCourses(accountId, accountTerms);
+    }
+    return addedCount;
+  }
+
   function remove(accountId: string, id: string): void {
     if (!accountId || !id || !storeMap.value[accountId]) return;
     const next: CustomCourseStoreMap = { ...storeMap.value };
@@ -251,6 +302,7 @@ export const useCustomCoursesStore = defineStore('customCourses', () => {
     getForTerm,
     findById,
     upsert,
+    bulkAdd,
     remove,
     clearTerm,
     clearAccount,

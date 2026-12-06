@@ -88,7 +88,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/downloads/') || url.pathname.endsWith('.apk')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/downloads/') || url.pathname.startsWith('/ai-import/') || url.pathname.endsWith('.apk')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

@@ -16,6 +16,8 @@ import {
 import type {
   BridgeSessionConfig,
   HostAppearancePayload,
+  PickFileOptions,
+  PickFileResult,
   PickImageResult,
   RuntimeSaveResult,
   ScanQrResult,
@@ -45,6 +47,7 @@ interface OutgoingTransfer {
 interface IncomingUpload {
   id: string;
   reqId: string;
+  kind: 'image' | 'file';
   filename: string;
   mime: string;
   size: number;
@@ -59,6 +62,7 @@ interface IncomingUpload {
 
 interface PendingInteractiveRequest<T> {
   reqId: string;
+  kind?: 'image' | 'file';
   maxBytes?: number;
   resolve: (val: T) => void;
   timer: ReturnType<typeof setTimeout> | null;
@@ -319,7 +323,11 @@ export class MiniappBridgeRuntime {
     return donePromise;
   }
 
-  async pickImage(maxBytes = DEFAULT_MAX_UPLOAD_BYTES): Promise<PickImageResult> {
+  private async requestInteractivePick(
+    kind: 'image' | 'file',
+    maxBytes: number,
+    extensions?: string[]
+  ): Promise<PickImageResult> {
     this.touchActivity();
     const connected = await this.ensureConnected(DEFAULT_CONNECT_TIMEOUT_MS);
     if (!connected || !this.peerVerified) {
@@ -330,6 +338,7 @@ export class MiniappBridgeRuntime {
     return new Promise<PickImageResult>((resolve) => {
       const entry: PendingInteractiveRequest<PickImageResult> = {
         reqId,
+        kind,
         maxBytes,
         resolve,
         timer: setTimeout(() => {
@@ -339,12 +348,46 @@ export class MiniappBridgeRuntime {
         }, INTERACTIVE_REQ_TIMEOUT_MS),
       };
       this.pendingPickRequests.set(reqId, entry);
-      if (!this.sendJson({ v: 2, type: 'req_pick_image', reqId, maxBytes })) {
+      const payload: Record<string, unknown> = {
+        v: 2,
+        type: kind === 'file' ? 'req_pick_file' : 'req_pick_image',
+        reqId,
+        maxBytes,
+      };
+      if (extensions && extensions.length > 0) {
+        payload.extensions = extensions;
+      }
+      if (!this.sendJson(payload)) {
         if (entry.timer !== null) clearTimeout(entry.timer);
         this.pendingPickRequests.delete(reqId);
         resolve({ status: 'error', message: 'SEND_FAILED' });
       }
     });
+  }
+
+  async pickImage(maxBytes = DEFAULT_MAX_UPLOAD_BYTES): Promise<PickImageResult> {
+    return this.requestInteractivePick('image', maxBytes);
+  }
+
+  async pickFile(options?: PickFileOptions): Promise<PickFileResult> {
+    const rawMax = options?.maxBytes;
+    const maxBytes =
+      typeof rawMax === 'number' && Number.isFinite(rawMax) && rawMax > 0
+        ? Math.min(DEFAULT_MAX_UPLOAD_BYTES, Math.floor(rawMax))
+        : DEFAULT_MAX_UPLOAD_BYTES;
+    const extensions: string[] = [];
+    if (Array.isArray(options?.extensions)) {
+      for (const item of options.extensions) {
+        const clean = String(item || '')
+          .trim()
+          .toLowerCase()
+          .replace(/^\.+/, '');
+        if (/^[a-z0-9]{1,16}$/.test(clean) && !extensions.includes(clean)) {
+          extensions.push(clean);
+        }
+      }
+    }
+    return this.requestInteractivePick('file', maxBytes, extensions);
   }
 
   async scanQr(): Promise<ScanQrResult> {
@@ -711,11 +754,13 @@ export class MiniappBridgeRuntime {
         });
         break;
       }
-      case 'req_pick_image_cancel': {
+      case 'req_pick_image_cancel':
+      case 'req_pick_file_cancel': {
         this.resolvePick(String(msg.reqId || ''), { status: 'cancel' });
         break;
       }
-      case 'req_pick_image_error': {
+      case 'req_pick_image_error':
+      case 'req_pick_file_error': {
         this.resolvePick(String(msg.reqId || ''), {
           status: 'error',
           message: typeof msg.message === 'string' ? msg.message : 'PICK_FAILED',
@@ -762,9 +807,25 @@ export class MiniappBridgeRuntime {
     const id = typeof msg.id === 'string' ? msg.id : '';
     const req = this.pendingPickRequests.get(reqId);
     if (!req || !/^[0-9a-f]{32}$/i.test(id)) return;
+    if (this.incomingUploads.has(id)) return;
 
-    const filename = typeof msg.filename === 'string' ? msg.filename : 'wallpaper.jpg';
-    const mime = typeof msg.mime === 'string' ? msg.mime : 'image/jpeg';
+    const expectedKind: 'image' | 'file' = req.kind === 'file' ? 'file' : 'image';
+    if (msg.kind !== undefined && msg.kind !== 'image' && msg.kind !== 'file') {
+      this.sendJson({ v: 2, type: 'upload_done', id, ok: false, reason: 'INTEGRITY_CHECK_FAILED' });
+      this.resolvePick(reqId, { status: 'error', message: 'INTEGRITY_CHECK_FAILED' });
+      return;
+    }
+    const offerKind: 'image' | 'file' = msg.kind === 'file' ? 'file' : 'image';
+    if (offerKind !== expectedKind) {
+      this.sendJson({ v: 2, type: 'upload_done', id, ok: false, reason: 'INTEGRITY_CHECK_FAILED' });
+      this.resolvePick(reqId, { status: 'error', message: 'INTEGRITY_CHECK_FAILED' });
+      return;
+    }
+
+    const defaultFilename = offerKind === 'file' ? 'schedule.json' : 'wallpaper.jpg';
+    const defaultMime = offerKind === 'file' ? 'application/json' : 'image/jpeg';
+    const filename = typeof msg.filename === 'string' ? msg.filename : defaultFilename;
+    const mime = typeof msg.mime === 'string' ? msg.mime : defaultMime;
     const size = typeof msg.size === 'number' ? Math.floor(msg.size) : 0;
     const chunkSize = typeof msg.chunkSize === 'number' ? Math.floor(msg.chunkSize) : 0;
     const totalChunks = typeof msg.totalChunks === 'number' ? Math.floor(msg.totalChunks) : 0;
@@ -791,7 +852,7 @@ export class MiniappBridgeRuntime {
 
     const expectedMac = await hmacSha256Hex(
       this.session.sessionKey,
-      canonicalTransfer('h2w', this.session.roomId, id, reqId, 'image', filename, mime, size, totalChunks, sha256)
+      canonicalTransfer('h2w', this.session.roomId, id, reqId, offerKind, filename, mime, size, totalChunks, sha256)
     );
     if (!constantTimeEqual(mac, expectedMac)) {
       this.sendJson({ v: 2, type: 'upload_done', id, ok: false, reason: 'INTEGRITY_CHECK_FAILED' });
@@ -802,6 +863,7 @@ export class MiniappBridgeRuntime {
     const upload: IncomingUpload = {
       id,
       reqId,
+      kind: offerKind,
       filename,
       mime,
       size,
@@ -896,14 +958,16 @@ export class MiniappBridgeRuntime {
       this.resolvePick(upload.reqId, { status: 'error', message: 'INTEGRITY_CHECK_FAILED' });
       return;
     }
-    if (!hasValidImageMagic(merged)) {
+    if (upload.kind === 'image' && !hasValidImageMagic(merged)) {
       this.sendJson({ v: 2, type: 'upload_done', id: upload.id, ok: false, reason: 'INVALID_IMAGE_FORMAT' });
       this.resolvePick(upload.reqId, { status: 'error', message: 'INVALID_IMAGE_FORMAT' });
       return;
     }
 
-    const file = new File([merged.buffer], upload.filename || 'wallpaper.jpg', {
-      type: upload.mime || 'image/jpeg',
+    const fallbackName = upload.kind === 'file' ? 'schedule.json' : 'wallpaper.jpg';
+    const fallbackMime = upload.kind === 'file' ? 'application/json' : 'image/jpeg';
+    const file = new File([merged.buffer], upload.filename || fallbackName, {
+      type: upload.mime || fallbackMime,
     });
     this.sendJson({ v: 2, type: 'upload_done', id: upload.id, ok: true });
     this.resolvePick(upload.reqId, { status: 'ok', file });

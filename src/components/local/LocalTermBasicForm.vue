@@ -72,14 +72,14 @@ function handleDateSelect(dateStr: string): void {
 function stepTotalWeeks(delta: number): void {
   if (props.disabled) return;
   const cur = Number(props.modelValue.totalWeeks || 20);
-  const next = Math.min(30, Math.max(1, cur + delta));
+  const next = Math.max(1, cur + delta);
   updateTerm({ totalWeeks: next });
 }
 
 function handleTotalWeeksInput(event: Event): void {
   const raw = Number((event.target as HTMLInputElement).value);
   if (!Number.isFinite(raw)) return;
-  const next = Math.min(30, Math.max(1, Math.round(raw)));
+  const next = Math.max(1, Math.round(raw));
   updateTerm({ totalWeeks: next });
 }
 </script>
@@ -153,7 +153,6 @@ function handleTotalWeeksInput(event: Event): void {
             type="number"
             class="weeks-input num"
             min="1"
-            max="30"
             :value="modelValue.totalWeeks"
             :disabled="disabled"
             @change="handleTotalWeeksInput"
@@ -161,7 +160,7 @@ function handleTotalWeeksInput(event: Event): void {
           <button
             type="button"
             class="stepper-btn"
-            :disabled="disabled || modelValue.totalWeeks >= 30"
+            :disabled="disabled"
             :aria-label="t('schedule.localTerms.increaseWeeks')"
             @click="stepTotalWeeks(1)"
           >

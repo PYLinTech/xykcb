@@ -4,6 +4,8 @@ import type {
   HostAdapter,
   HostAppearancePayload,
   HostCapabilities,
+  PickFileOptions,
+  PickFileResult,
   PickImageResult,
   RuntimeEnv,
   SaveFileOptions,
@@ -28,6 +30,7 @@ const MINIAPP_CAPS: HostCapabilities = {
   openAppSettings: false,
   nativeSaveFile: true,
   nativePickImage: true,
+  nativePickFile: true,
   nativeScanQr: true,
   shareTimeline: true,
   stayInShellOnRevoke: true,
@@ -106,6 +109,9 @@ function createLazyMiniappAdapter(): HostAdapter {
     pickImage(maxBytes?: number): Promise<PickImageResult> {
       return loadMiniappAdapter().then((adapter) => adapter.pickImage(maxBytes));
     },
+    pickFile(options?: PickFileOptions): Promise<PickFileResult> {
+      return loadMiniappAdapter().then((adapter) => adapter.pickFile(options));
+    },
     scanQr(): Promise<ScanQrResult> {
       return loadMiniappAdapter().then((adapter) => adapter.scanQr());
     },
@@ -176,6 +182,9 @@ export const hostBridge: HostAdapter = {
   },
   pickImage(maxBytes?: number): Promise<PickImageResult> {
     return resolveAdapter().pickImage(maxBytes);
+  },
+  pickFile(options?: PickFileOptions): Promise<PickFileResult> {
+    return resolveAdapter().pickFile(options);
   },
   scanQr(): Promise<ScanQrResult> {
     return resolveAdapter().scanQr();

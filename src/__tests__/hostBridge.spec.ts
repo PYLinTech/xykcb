@@ -183,6 +183,7 @@ describe('unified host bridge & UA detection', () => {
       openAppSettings: false,
       nativeSaveFile: false,
       nativePickImage: false,
+      nativePickFile: false,
       nativeScanQr: false,
       shareTimeline: false,
       stayInShellOnRevoke: false,
@@ -190,6 +191,7 @@ describe('unified host bridge & UA detection', () => {
     expect(hostBridge.openAppSettings()).toBe(false);
     expect(hostBridge.joinQQGroup('5qSyFS9b8D1iglO-8U4LkXLX8DtMLVSj', '1047462477')).toBe(false);
     expect(await hostBridge.pickImage()).toEqual({ status: 'unsupported' });
+    expect(await hostBridge.pickFile()).toEqual({ status: 'unsupported' });
     expect(await hostBridge.scanQr()).toEqual({ status: 'unsupported' });
 
     const blob = new Blob([XLSX_SAMPLE], {
@@ -257,10 +259,12 @@ describe('unified host bridge & UA detection', () => {
       openAppSettings: true,
       nativeSaveFile: false,
       nativePickImage: false,
+      nativePickFile: false,
       nativeScanQr: false,
       shareTimeline: false,
       stayInShellOnRevoke: true,
     });
+    expect(await hostBridge.pickFile()).toEqual({ status: 'unsupported' });
     expect(hostBridge.openAppSettings()).toBe(true);
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(hostBridge.checkAppUpdate()).toBe(true);
@@ -369,6 +373,7 @@ describe('unified host bridge & UA detection', () => {
       openAppSettings: false,
       nativeSaveFile: true,
       nativePickImage: true,
+      nativePickFile: true,
       nativeScanQr: true,
       shareTimeline: true,
       stayInShellOnRevoke: true,
@@ -987,6 +992,243 @@ describe('unified host bridge & UA detection', () => {
       JSON.stringify({ v: 2, type: 'scan_qr_result', reqId: req3.reqId, rawValue: 'QR3', mac: qrMac3 })
     );
     expect(await scan3).toEqual({ status: 'ok', rawValue: 'QR3' });
+
+    delete (window as unknown as { WeixinJSBridge?: unknown }).WeixinJSBridge;
+  });
+
+  it('handles miniapp pickFile (JSON payload, cancel, error, and kind mismatch)', async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 MicroMessenger/8.0 miniProgram',
+    });
+    vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
+    const navUrls: string[] = [];
+    (window as unknown as { WeixinJSBridge?: unknown }).WeixinJSBridge = {
+      invoke: vi.fn(
+        (
+          _api: string,
+          payload: { name: string; arg: { url?: string } },
+          cb?: (res?: { errMsg?: string }) => void
+        ) => {
+          if (payload.name === 'navigateTo' && payload.arg?.url) {
+            navUrls.push(payload.arg.url);
+          }
+          cb?.({ errMsg: 'invokeMiniProgramAPI:ok' });
+        }
+      ),
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = String(init?.method || 'GET').toUpperCase();
+        if (method === 'POST' && input.includes('/api/v1/miniapp/bridge/session')) {
+          return new Response(
+            JSON.stringify({
+              code: 'OK',
+              data: {
+                roomId: 'room_pick_file_1',
+                hostToken: 'host_token_1234567890abcdef',
+                webToken: 'web_token_1234567890abcdef',
+                closeToken: 'close_token_file_1',
+                sessionKey: SESSION_KEY,
+                wsUrl: 'wss://repeater.pylin.cn/ws',
+                expiresIdleSeconds: 180,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ code: 'OK' }), { status: 200 });
+      })
+    );
+
+    initHostBridge();
+
+    // 1. Successful JSON file transfer via req_pick_file + upload_offer(kind='file')
+    const pick1Promise = hostBridge.pickFile({
+      maxBytes: 5 * 1024 * 1024,
+      extensions: ['.JSON', 'json'],
+    });
+
+    await vi.waitFor(() => {
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+    expect(navUrls.some((u) => u.includes('/pages/bridge/bridge?mode=relay&act=pick_file'))).toBe(
+      true
+    );
+
+    const ws = FakeWebSocket.instances[0]!;
+    ws.emitOpen();
+    await vi.waitFor(() => {
+      expect(ws.sent.length).toBeGreaterThanOrEqual(1);
+    });
+
+    const helloWeb = JSON.parse(String(ws.sent[0])) as { nonce: string };
+    const ackMac = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalHelloAck('room_pick_file_1', 'host', helloWeb.nonce)
+    );
+    ws.emitMessage(
+      JSON.stringify({ v: 2, type: 'hello_ack', role: 'host', nonce: helloWeb.nonce, mac: ackMac })
+    );
+
+    let req1: { reqId: string; maxBytes?: number; extensions?: string[] } | undefined;
+    await vi.waitFor(() => {
+      req1 = ws.sent
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => JSON.parse(s) as { type: string; reqId?: string; maxBytes?: number; extensions?: string[] })
+        .find((m) => m.type === 'req_pick_file') as
+        | { reqId: string; maxBytes?: number; extensions?: string[] }
+        | undefined;
+      expect(req1).toBeTruthy();
+    });
+    expect(req1!.maxBytes).toBe(5 * 1024 * 1024);
+    expect(req1!.extensions).toEqual(['json']);
+
+    const jsonBytes = new TextEncoder().encode('{"schema":"xykcb.local-account.v1"}');
+    const jsonSha256 = await sha256Hex(jsonBytes);
+    const txId = '00112233445566778899aabbccddeeff';
+    const offerMac = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalTransfer(
+        'h2w',
+        'room_pick_file_1',
+        txId,
+        req1!.reqId,
+        'file',
+        'schedule.json',
+        'application/json',
+        jsonBytes.byteLength,
+        1,
+        jsonSha256
+      )
+    );
+    const offerJson = JSON.stringify({
+      v: 2,
+      type: 'upload_offer',
+      reqId: req1!.reqId,
+      id: txId,
+      kind: 'file',
+      filename: 'schedule.json',
+      mime: 'application/json',
+      size: jsonBytes.byteLength,
+      chunkSize: 131072,
+      totalChunks: 1,
+      sha256: jsonSha256,
+      mac: offerMac,
+    });
+    ws.emitMessage(offerJson);
+    // Duplicate upload_offer with the same id must be ignored
+    ws.emitMessage(offerJson);
+
+    await vi.waitFor(() => {
+      const ackMsgs = ws.sent
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => JSON.parse(s) as { type: string; id?: string })
+        .filter((m) => m.type === 'upload_ack' && m.id === txId);
+      expect(ackMsgs).toHaveLength(1);
+    });
+
+    const chunkFrame = encodeChunkFrame(txId, 0, jsonBytes);
+    ws.emitMessage(
+      chunkFrame.buffer.slice(
+        chunkFrame.byteOffset,
+        chunkFrame.byteOffset + chunkFrame.byteLength
+      ) as ArrayBuffer
+    );
+
+    const pick1Res = await pick1Promise;
+    expect(pick1Res.status).toBe('ok');
+    if (pick1Res.status === 'ok') {
+      expect(pick1Res.file.name).toBe('schedule.json');
+      expect(pick1Res.file.type).toBe('application/json');
+      expect(await pick1Res.file.text()).toBe('{"schema":"xykcb.local-account.v1"}');
+    }
+    await vi.waitFor(() => {
+      const doneMsg = ws.sent
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => JSON.parse(s) as { type: string; id?: string; ok?: boolean })
+        .find((m) => m.type === 'upload_done' && m.id === txId);
+      expect(doneMsg?.ok).toBe(true);
+    });
+
+    // 2. Cancel response & maxBytes capped at 50 MB
+    const pick2Promise = hostBridge.pickFile({ maxBytes: 100 * 1024 * 1024, extensions: ['json'] });
+    let req2: { reqId: string; maxBytes?: number } | undefined;
+    await vi.waitFor(() => {
+      const msgs = ws.sent
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => JSON.parse(s) as { type: string; reqId?: string; maxBytes?: number })
+        .filter((m) => m.type === 'req_pick_file');
+      expect(msgs).toHaveLength(2);
+      req2 = msgs[1] as { reqId: string; maxBytes?: number };
+    });
+    expect(req2!.maxBytes).toBe(50 * 1024 * 1024);
+    ws.emitMessage(JSON.stringify({ v: 2, type: 'req_pick_file_cancel', reqId: req2!.reqId }));
+    expect(await pick2Promise).toEqual({ status: 'cancel' });
+
+    // 3. Error response
+    const pick3Promise = hostBridge.pickFile({ extensions: ['json'] });
+    let req3: { reqId: string } | undefined;
+    await vi.waitFor(() => {
+      const msgs = ws.sent
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => JSON.parse(s) as { type: string; reqId?: string })
+        .filter((m) => m.type === 'req_pick_file');
+      expect(msgs).toHaveLength(3);
+      req3 = msgs[2] as { reqId: string };
+    });
+    ws.emitMessage(
+      JSON.stringify({ v: 2, type: 'req_pick_file_error', reqId: req3!.reqId, message: 'FILE_TOO_LARGE' })
+    );
+    expect(await pick3Promise).toEqual({ status: 'error', message: 'FILE_TOO_LARGE' });
+
+    // 4. Reject upload_offer with mismatched kind='image' for a pickFile request
+    const pick4Promise = hostBridge.pickFile({ extensions: ['json'] });
+    let req4: { reqId: string } | undefined;
+    await vi.waitFor(() => {
+      const msgs = ws.sent
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => JSON.parse(s) as { type: string; reqId?: string })
+        .filter((m) => m.type === 'req_pick_file');
+      expect(msgs).toHaveLength(4);
+      req4 = msgs[3] as { reqId: string };
+    });
+    const tx4 = 'ffeeddccbbaa99887766554433221100';
+    const pngSha = await sha256Hex(PNG_SAMPLE);
+    const badMac = await hmacSha256Hex(
+      SESSION_KEY,
+      canonicalTransfer(
+        'h2w',
+        'room_pick_file_1',
+        tx4,
+        req4!.reqId,
+        'image',
+        'wallpaper.png',
+        'image/png',
+        PNG_SAMPLE.byteLength,
+        1,
+        pngSha
+      )
+    );
+    ws.emitMessage(
+      JSON.stringify({
+        v: 2,
+        type: 'upload_offer',
+        reqId: req4!.reqId,
+        id: tx4,
+        kind: 'image',
+        filename: 'wallpaper.png',
+        mime: 'image/png',
+        size: PNG_SAMPLE.byteLength,
+        chunkSize: 131072,
+        totalChunks: 1,
+        sha256: pngSha,
+        mac: badMac,
+      })
+    );
+    expect(await pick4Promise).toEqual({ status: 'error', message: 'INTEGRITY_CHECK_FAILED' });
 
     delete (window as unknown as { WeixinJSBridge?: unknown }).WeixinJSBridge;
   });

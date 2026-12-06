@@ -1,4 +1,5 @@
 import type { LoginResponse, TermConfig } from '@/api/types';
+import type { NormalizedAiImportAccount } from '@/domain/aiImportCodec';
 import { createDefaultLocalTerm, sanitizeLocalTermConfig } from '@/domain/localTermPresets';
 import {
   pruneOrphanedAccountChunks,
@@ -130,6 +131,54 @@ export function createLocalAccountSession(input: {
   settingsStore.loadForAccount(created.id);
   scheduleStore.loadForAccount({ skipPartnerRemote: true });
   return created;
+}
+
+export function createImportedLocalAccountSession(input: NormalizedAiImportAccount): {
+  account: StoredAccount;
+  termCount: number;
+  courseCount: number;
+} {
+  const authStore = useAuthStore();
+  const scheduleStore = useScheduleStore();
+  const settingsStore = useSettingsStore();
+  const customStore = useCustomCoursesStore();
+
+  const sanitizedTerms: TermConfig[] = [];
+  const seenTermIds = new Set<string>();
+  for (const rawTerm of input.terms) {
+    const clean = sanitizeLocalTermConfig(rawTerm);
+    if (!clean || seenTermIds.has(clean.termId)) continue;
+    seenTermIds.add(clean.termId);
+    sanitizedTerms.push(clean);
+  }
+  if (sanitizedTerms.length === 0) {
+    sanitizedTerms.push(createDefaultLocalTerm([], 'standard10'));
+  }
+
+  const currentTermId = sanitizedTerms.some((t) => t.termId === input.currentTermId)
+    ? input.currentTermId
+    : sanitizedTerms[0]!.termId;
+
+  const created = authStore.createLocalAccount({
+    name: input.name,
+    note: input.note,
+  });
+
+  writeAccountSection(created.id, 'localTerms', {
+    currentTermId,
+    terms: sanitizedTerms,
+  });
+
+  const validCourses = input.courses.filter((c) => seenTermIds.has(c.termId));
+  const courseCount = customStore.bulkAdd(created.id, validCourses);
+  settingsStore.loadForAccount(created.id);
+  scheduleStore.loadForAccount({ skipPartnerRemote: true });
+
+  return {
+    account: created,
+    termCount: sanitizedTerms.length,
+    courseCount,
+  };
 }
 
 export function signOutAccount(targetAccountId: AccountId): {

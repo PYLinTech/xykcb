@@ -1,6 +1,7 @@
 import type {
   HostAdapter,
   HostCapabilities,
+  PickFileResult,
   PickImageResult,
   SaveFileOptions,
   SaveFileResult,
@@ -11,6 +12,7 @@ const WEB_CAPS: HostCapabilities = {
   openAppSettings: false,
   nativeSaveFile: false,
   nativePickImage: false,
+  nativePickFile: false,
   nativeScanQr: false,
   shareTimeline: false,
   stayInShellOnRevoke: false,
@@ -72,6 +74,9 @@ export function createWebAdapter(): HostAdapter {
       return { ok, handledByHost: false };
     },
     pickImage(): Promise<PickImageResult> {
+      return Promise.resolve({ status: 'unsupported' });
+    },
+    pickFile(): Promise<PickFileResult> {
       return Promise.resolve({ status: 'unsupported' });
     },
     scanQr(): Promise<ScanQrResult> {

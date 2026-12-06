@@ -52,6 +52,17 @@ export type PickImageResult =
   | { status: 'unsupported' }
   | { status: 'error'; message: string };
 
+export interface PickFileOptions {
+  maxBytes?: number;
+  extensions?: string[];
+}
+
+export type PickFileResult =
+  | { status: 'ok'; file: File }
+  | { status: 'cancel' }
+  | { status: 'unsupported' }
+  | { status: 'error'; message: string };
+
 export type ScanQrResult =
   | { status: 'ok'; rawValue: string }
   | { status: 'cancel' }
@@ -70,6 +81,7 @@ export interface HostCapabilities {
   readonly openAppSettings: boolean;
   readonly nativeSaveFile: boolean;
   readonly nativePickImage: boolean;
+  readonly nativePickFile: boolean;
   readonly nativeScanQr: boolean;
   readonly shareTimeline: boolean;
   readonly stayInShellOnRevoke: boolean;
@@ -82,6 +94,7 @@ export interface HostAdapter {
   syncAppearance(payload: HostAppearancePayload): void;
   saveFile(blob: Blob, filename: string, options: SaveFileOptions): Promise<SaveFileResult>;
   pickImage(maxBytes?: number): Promise<PickImageResult>;
+  pickFile(options?: PickFileOptions): Promise<PickFileResult>;
   scanQr(): Promise<ScanQrResult>;
   openShareTimeline(): Promise<boolean>;
   openAppSettings(): boolean;

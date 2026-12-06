@@ -213,7 +213,7 @@ export function sanitizeLocalTermConfig(
   const startDate = parsedDate ? formatLocalDate(parsedDate) : fallbackMeta.startDate;
   const rawWeeks = Number(raw.totalWeeks ?? 20);
   const totalWeeks = Number.isFinite(rawWeeks)
-    ? Math.min(30, Math.max(1, Math.round(rawWeeks)))
+    ? Math.max(1, Math.round(rawWeeks))
     : 20;
 
   const validSlots: TimeSlot[] = [];
