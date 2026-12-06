@@ -1,13 +1,19 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createApp } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetChunkRecoveryForTest,
   __setChunkRecoveryNavigatorForTest,
+  consumePendingAppUpdateAndNavigate,
+  hasPendingAppUpdate,
   installChunkErrorRecovery,
   isChunkLoadError,
+  markPendingAppUpdate,
   recoverFromChunkError,
   setPendingChunkRecoveryTarget,
 } from '@/platform/chunkRecovery';
+import { __resetRegisterSwForTest, registerServiceWorker } from '@/platform/registerSw';
 import { serviceWorkerPlugin } from '../../build/serviceWorkerPlugin';
 
 function ensureSessionStorageMock(): void {
@@ -44,12 +50,14 @@ describe('chunkRecovery & serviceWorkerPlugin', () => {
   beforeEach(() => {
     ensureSessionStorageMock();
     window.sessionStorage.clear();
+    __resetRegisterSwForTest();
     __resetChunkRecoveryForTest();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
   afterEach(() => {
+    __resetRegisterSwForTest();
     __resetChunkRecoveryForTest();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -165,7 +173,7 @@ describe('chunkRecovery & serviceWorkerPlugin', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('generates sw.js with Network-First navigation and strict asset Content-Type guards', () => {
+  it('generates sw.js with dual shell/asset caches, 1200ms non-aborting race navigation, and strict asset guards', () => {
     const plugin = serviceWorkerPlugin();
     const emitted: Array<{ fileName: string; source: string }> = [];
     const hook = plugin.generateBundle as unknown as (
@@ -194,12 +202,129 @@ describe('chunkRecovery & serviceWorkerPlugin', () => {
     expect(sw).toBeTruthy();
     const code = sw!.source;
 
-    // Navigation tries fresh network /index.html with timeout before cache fallback
+    // Dual-bucket caches & LRU/FIFO trim cap
+    expect(code).toContain("const SHELL_CACHE_PREFIX = 'xykcb-shell-';");
+    expect(code).toContain("const ASSET_CACHE = 'xykcb-assets-v1';");
+    expect(code).toContain('const MAX_ASSET_ENTRIES = 120;');
+    expect(code).toContain('trimAssetCache');
+
+    // Navigation races fresh network against 1200ms cache fallback without AbortController
     expect(code).toContain("fetch('/index.html'");
-    expect(code).toContain('AbortController');
+    expect(code).toContain('const NAV_NETWORK_TIMEOUT_MS = 1200;');
+    expect(code).toContain('event.waitUntil(networkPromise);');
+    expect(code).toContain('Promise.race');
+    expect(code).not.toContain('AbortController');
     expect(code).toContain('isHtmlResponse(res)');
+
     // Asset caching refuses EdgeOne text/html fallback and returns 404 instead
     expect(code).toContain('isValidAssetResponse(url.pathname, res)');
     expect(code).toContain("return new Response('Asset not found', { status: 404");
+  });
+
+  it('consumes pending app updates safely on route transitions with offline and cooldown guards', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T04:30:00Z'));
+
+    const assign = vi.fn();
+    const reload = vi.fn();
+    __setChunkRecoveryNavigatorForTest({ assign, reload });
+
+    // Without pending flag -> no navigation
+    expect(hasPendingAppUpdate()).toBe(false);
+    expect(consumePendingAppUpdateAndNavigate('/mine/accounts')).toBe(false);
+
+    // Offline keeps pending flag intact
+    markPendingAppUpdate();
+    expect(hasPendingAppUpdate()).toBe(true);
+    vi.stubGlobal('navigator', { ...window.navigator, onLine: false });
+    expect(consumePendingAppUpdateAndNavigate('/mine/accounts')).toBe(false);
+    expect(hasPendingAppUpdate()).toBe(true);
+
+    // Protocol-relative target rejected
+    vi.stubGlobal('navigator', { ...window.navigator, onLine: true });
+    expect(consumePendingAppUpdateAndNavigate('//evil.example/phish')).toBe(false);
+    expect(hasPendingAppUpdate()).toBe(true);
+
+    // Online + safe relative path navigates and clears pending flag
+    expect(consumePendingAppUpdateAndNavigate('/mine/accounts')).toBe(true);
+    expect(hasPendingAppUpdate()).toBe(false);
+    expect(assign).toHaveBeenCalledWith('/mine/accounts');
+    expect(reload).not.toHaveBeenCalled();
+
+    // Even after simulated JS reset within 15s cooldown, cooldown suppresses repeat reload
+    __resetChunkRecoveryForTest();
+    __setChunkRecoveryNavigatorForTest({ assign, reload });
+    markPendingAppUpdate();
+    vi.setSystemTime(new Date('2026-12-07T04:30:05Z'));
+    expect(consumePendingAppUpdateAndNavigate('/features/grades')).toBe(false);
+    expect(hasPendingAppUpdate()).toBe(false);
+  });
+
+  it('registers SW with 5-minute foreground polling and marks pending update only on controller upgrade', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T05:00:00Z'));
+
+    const update = vi.fn().mockResolvedValue(undefined);
+    const register = vi.fn().mockResolvedValue({ update });
+    const target = new EventTarget();
+    let currentController: Record<string, unknown> | null = null;
+
+    const mockSw = {
+      get controller() {
+        return currentController;
+      },
+      register,
+      addEventListener: target.addEventListener.bind(target),
+      removeEventListener: target.removeEventListener.bind(target),
+    };
+    vi.stubGlobal('navigator', { ...window.navigator, serviceWorker: mockSw });
+
+    // Case 1: Fresh install (controller === null) ignores first controllerchange, catches second
+    registerServiceWorker({ force: true, delayMs: 0 });
+    expect(register).toHaveBeenCalledWith('/sw.js');
+    await Promise.resolve();
+
+    currentController = { state: 'activated' };
+    target.dispatchEvent(new Event('controllerchange'));
+    expect(hasPendingAppUpdate()).toBe(false);
+
+    target.dispatchEvent(new Event('controllerchange'));
+    expect(hasPendingAppUpdate()).toBe(true);
+
+    // Visibility update check is throttled for 5 minutes
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    vi.setSystemTime(new Date('2026-12-07T05:02:00Z'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(update).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date('2026-12-07T05:05:01Z'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(update).toHaveBeenCalledTimes(1);
+
+    // Case 2: Subsequent session already has a controller -> first controllerchange marks pending update
+    __resetRegisterSwForTest();
+    __resetChunkRecoveryForTest();
+    registerServiceWorker({ force: true, delayMs: 0 });
+    await Promise.resolve();
+
+    target.dispatchEvent(new Event('controllerchange'));
+    expect(hasPendingAppUpdate()).toBe(true);
+  });
+
+  it('configures EdgeOne edgeone.json to prevent caching SPA routes while keeping immutable assets', () => {
+    const raw = readFileSync(resolve(process.cwd(), 'edgeone.json'), 'utf8');
+    const config = JSON.parse(raw) as {
+      headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+    };
+
+    const catchAllRule = config.headers.find((r) => r.source === '/*');
+    expect(catchAllRule).toBeTruthy();
+    const catchAllCache = catchAllRule!.headers.find((h) => h.key.toLowerCase() === 'cache-control');
+    expect(catchAllCache?.value).toContain('no-store');
+
+    const assetsRule = config.headers.find((r) => r.source === '/assets/*');
+    expect(assetsRule).toBeTruthy();
+    const assetsCache = assetsRule!.headers.find((h) => h.key.toLowerCase() === 'cache-control');
+    expect(assetsCache?.value).toContain('immutable');
   });
 });

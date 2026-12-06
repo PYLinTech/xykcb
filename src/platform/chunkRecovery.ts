@@ -9,6 +9,7 @@ interface ChunkRecoveryNavigator {
 }
 
 let pendingTargetFullPath = '';
+let pendingAppUpdate = false;
 let reloadTriggeredInSession = false;
 let listenersInstalled = false;
 let testNavigator: ChunkRecoveryNavigator | null = null;
@@ -52,6 +53,52 @@ export function setPendingChunkRecoveryTarget(fullPath: string): void {
 
 export function getPendingChunkRecoveryTarget(): string {
   return pendingTargetFullPath;
+}
+
+export function markPendingAppUpdate(): void {
+  pendingAppUpdate = true;
+}
+
+export function hasPendingAppUpdate(): boolean {
+  return pendingAppUpdate;
+}
+
+export function consumePendingAppUpdateAndNavigate(targetFullPath: string): boolean {
+  if (!pendingAppUpdate || typeof window === 'undefined' || reloadTriggeredInSession) {
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+
+  const safeTarget = resolveSafeRelativeTarget(targetFullPath);
+  if (!safeTarget) {
+    return false;
+  }
+
+  const now = Date.now();
+  const lastAt = readLastReloadAt();
+  if (lastAt > 0 && now - lastAt < CHUNK_RELOAD_COOLDOWN_MS) {
+    pendingAppUpdate = false;
+    return false;
+  }
+
+  pendingAppUpdate = false;
+  reloadTriggeredInSession = true;
+  writeLastReloadAt(now);
+
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const nav = testNavigator ?? {
+    assign: (url: string) => window.location.assign(url),
+    reload: () => window.location.reload(),
+  };
+
+  if (safeTarget !== currentUrl) {
+    nav.assign(safeTarget);
+  } else {
+    nav.reload();
+  }
+  return true;
 }
 
 function readLastReloadAt(): number {
@@ -150,6 +197,7 @@ export function __setChunkRecoveryNavigatorForTest(nav: ChunkRecoveryNavigator |
 
 export function __resetChunkRecoveryForTest(): void {
   pendingTargetFullPath = '';
+  pendingAppUpdate = false;
   reloadTriggeredInSession = false;
   testNavigator = null;
   if (typeof window !== 'undefined') {

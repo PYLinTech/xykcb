@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import {
+  consumePendingAppUpdateAndNavigate,
+  hasPendingAppUpdate,
   isChunkLoadError,
   recoverFromChunkError,
   setPendingChunkRecoveryTarget,
@@ -77,7 +79,7 @@ const router = createRouter({
   ],
 });
 
-router.beforeEach((to) => {
+router.beforeEach((to, from) => {
   const authStore = useAuthStore();
   const onboarded = hasCompletedOnboarding();
 
@@ -108,6 +110,14 @@ router.beforeEach((to) => {
       query: to.fullPath !== '/schedule' ? { redirect: to.fullPath } : undefined,
       replace: true,
     };
+  }
+  if (
+    hasPendingAppUpdate() &&
+    from.matched.length > 0 &&
+    to.fullPath !== from.fullPath &&
+    consumePendingAppUpdateAndNavigate(to.fullPath)
+  ) {
+    return false;
   }
   setPendingChunkRecoveryTarget(to.fullPath);
   return true;
