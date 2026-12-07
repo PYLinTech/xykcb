@@ -188,12 +188,20 @@ function handleSwitchToPrimary(): void {
 }
 
 const todayPrimaryInfo = computed(() =>
-  getTermWeekInfo(scheduleStore.activeTermConfig, scheduleStore.todayStr)
+  getTermWeekInfo(
+    scheduleStore.activeTermConfig,
+    scheduleStore.todayStr,
+    scheduleStore.isSundayFirst
+  )
 );
 
 const todayPartnerInfo = computed(() => {
   if (scheduleStore.partnerTermConfig?.startDate) {
-    return getTermWeekInfo(scheduleStore.partnerTermConfig, scheduleStore.todayStr);
+    return getTermWeekInfo(
+      scheduleStore.partnerTermConfig,
+      scheduleStore.todayStr,
+      scheduleStore.partnerIsSundayFirst
+    );
   }
   return todayPrimaryInfo.value;
 });

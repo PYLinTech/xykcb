@@ -33,6 +33,7 @@ const props = withDefaults(
     modelValue: string;
     hasCourseOnDate?: (dateStr: string) => boolean;
     weekNumberForDate?: (dateStr: string) => number | null;
+    weekStartDay?: 1 | 7;
     minDate?: string;
     maxDate?: string;
     ariaLabel?: string;
@@ -41,6 +42,7 @@ const props = withDefaults(
   {
     hasCourseOnDate: undefined,
     weekNumberForDate: undefined,
+    weekStartDay: 1,
     minDate: '',
     maxDate: '',
     ariaLabel: '',
@@ -84,7 +86,12 @@ const monthFormatter = computed(
       month: 'short',
     })
 );
-const weekdaysShort = computed(() => tm('schedule.weekdaysShort') as string[]);
+const isSundayFirst = computed(() => props.weekStartDay === 7);
+const weekdaysShort = computed(() => {
+  const raw = tm('schedule.weekdaysShort') as string[];
+  if (!isSundayFirst.value || raw.length !== 7) return raw;
+  return [raw[6]!, ...raw.slice(0, 6)];
+});
 const showWeekColumn = computed(() => Boolean(props.weekNumberForDate));
 const gridKey = computed(() => `${displayYear.value}-${displayMonth.value}`);
 
@@ -113,7 +120,8 @@ const monthOptions = computed(() => {
 
 const calendarRows = computed<CalendarWeekRow[]>(() => {
   const firstOfMonth = new Date(displayYear.value, displayMonth.value, 1);
-  const firstDayOffset = (firstOfMonth.getDay() + 6) % 7;
+  const sundayFirst = isSundayFirst.value;
+  const firstDayOffset = sundayFirst ? firstOfMonth.getDay() : (firstOfMonth.getDay() + 6) % 7;
   const gridStart = new Date(displayYear.value, displayMonth.value, 1 - firstDayOffset);
 
   const rows: CalendarWeekRow[] = [];
@@ -132,7 +140,7 @@ const calendarRows = computed<CalendarWeekRow[]>(() => {
         dayNum: dt.getDate(),
         inCurrentMonth:
           dt.getFullYear() === displayYear.value && dt.getMonth() === displayMonth.value,
-        isWeekend: d >= 5,
+        isWeekend: sundayFirst ? d === 0 || d === 6 : d >= 5,
         isToday: dateStr === todayStr.value,
         isSelected: dateStr === props.modelValue,
         hasCourse: props.hasCourseOnDate ? props.hasCourseOnDate(dateStr) : false,

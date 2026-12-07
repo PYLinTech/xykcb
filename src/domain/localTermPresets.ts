@@ -1,5 +1,5 @@
-import type { ScheduleResponse, TermConfig, TimeSlot } from '@/api/types';
-import { formatDateOnly, getFirstWeekMonday, parseDateOnly } from '@/domain/scheduleEngine';
+import type { ScheduleResponse, TermConfig, TimeSlot, WeekStartDay } from '@/api/types';
+import { formatDateOnly, getFirstWeekStart, parseDateOnly } from '@/domain/scheduleEngine';
 import type { LocalTermsStoredSection } from '@/platform/localDataStore';
 
 export const LOCAL_SCHOOL_ID = 'local';
@@ -103,9 +103,9 @@ export function parseLocalDate(dateStr: unknown): Date | null {
   return typeof dateStr === 'string' ? parseDateOnly(dateStr.trim()) : null;
 }
 
-export function alignDateToMonday(dateStr: string): string {
+export function alignDateToWeekStart(dateStr: string, weekStartDay: WeekStartDay = 1): string {
   const dt = parseLocalDate(dateStr) ?? new Date();
-  return formatDateOnly(getFirstWeekMonday(dt));
+  return formatDateOnly(getFirstWeekStart(dt, weekStartDay === 7));
 }
 
 function inferDefaultLocalTermMeta(today = new Date()): {
@@ -116,7 +116,7 @@ function inferDefaultLocalTermMeta(today = new Date()): {
 } {
   const year = today.getFullYear();
   const month = today.getMonth() + 1;
-  const startDate = alignDateToMonday(formatLocalDate(today));
+  const startDate = alignDateToWeekStart(formatLocalDate(today), 1);
   if (month >= 2 && month <= 7) {
     return {
       termId: `${year - 1}-${year}-2`,
@@ -249,6 +249,7 @@ export function sanitizeLocalTermConfig(
     termId,
     name,
     startDate,
+    ...(raw.weekStartDay === 7 ? { weekStartDay: 7 as const } : {}),
     totalWeeks,
     timeSlots,
     mergeableSections,

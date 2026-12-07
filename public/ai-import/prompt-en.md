@@ -51,8 +51,9 @@ Choose the **first** path below that matches your tools:
 1. **Account profile (`account`)**: extract `name` (student name or nickname, non-empty) and `note` (short university/department/class label, or `""`; do not put student ID numbers or sensitive info).
 2. **All terms with courses (`terms`) + active term (`currentTermId`)**:
    - Inspect the term dropdown and extract **every term that has courses** (also keep the current active term even if empty). Record the portal's default selected term ID as `currentTermId`.
-3. **Academic calendar (`startDate`, `totalWeeks`) for each term**:
-   - `startDate`: **Monday of Week 1** in `YYYY-MM-DD`.
+3. **Academic calendar (`startDate`, `weekStartDay`, `totalWeeks`) for each term**:
+   - `weekStartDay` (optional): defaults to `1` (or omit for **Monday-first**); set `7` **only** when the portal timetable explicitly starts each week on **Sunday**.
+   - `startDate`: **Week 1 Monday** in `YYYY-MM-DD` when `weekStartDay` is `1`/omitted, or **Week 1 Sunday** in `YYYY-MM-DD` when `weekStartDay` is `7`.
    - `totalWeeks`: positive integer `>= 1`, and `>=` the maximum week number in that term's courses.
 4. **Bell schedule (`timeSlots`) for each term**:
    - Extract each period's `section` (`1, 2, 3, ...` consecutive), `start`, and `end` in **zero-padded 24-hour `HH:mm`**. Reuse identical bell schedules across terms when unchanged.
@@ -66,7 +67,7 @@ Choose the **first** path below that matches your tools:
 |---|---|
 | **1. Portal uses nested `iframe` / `frameset`** | Switch into the inner frame to read DOM/XHR; never give up just because the outer shell page contains only menus. |
 | **2. Page opens on "Current Week / Week 1" only** | Switch to the **"Full-Term / All Weeks"** timetable view immediately. Only iterate week-by-week and merge identical courses if no full-term view exists. |
-| **3. Calendar lists Sunday registration or Wednesday classes** | `startDate` **must be Monday of Week 1** (e.g., Sunday Aug 31 registration / Wednesday classes -> Monday `2025-09-01`). If only Week `W` header shows Monday date `D`, calculate `startDate = D - (W - 1) * 7 days`. |
+| **3. Calendar lists Sunday registration / Wednesday classes / Sunday-first week** | For standard Monday-first calendars (`weekStartDay: 1` or omitted), `startDate` **must be Monday of Week 1** (e.g., Sunday Aug 31 registration / Wednesday classes -> `2025-09-01`). Only if the portal timetable renders Sunday as the first column, set `"weekStartDay": 7` and use **Week 1 Sunday** (`2025-08-31`). If only Week `W` header shows Monday date `D`, Monday-first `startDate = D - (W - 1) * 7 days`. |
 | **4. Historical term has no visible start date** | Finish extracting all other data, record the missing `startDate`, and ask the user **once** in 3.4 to provide Week 1 Monday or confirm skipping that old term. Never guess dates. |
 | **5. Missing bell schedule / summer-winter switch / double-period blocks only** | Check portal sidebar, timetable row headers, or official notice; if seasonal schedules exist, pick the active one; if only double-period blocks are shown (e.g., `08:00-09:40`) with no break times, store blocks directly as `timeSlots`; if truly unavailable, ask once in 3.4. |
 | **6. Stacked courses in one cell / room or teacher changes mid-term** | Split into separate course objects (e.g., Weeks 1-8 Room A as one entry, Weeks 9-16 Room B as another). Never drop secondary rooms or keep only a "primary" room. |
@@ -111,7 +112,8 @@ Choose the **first** path below that matches your tools:
 | `terms` | `array` | **Required** | Non-empty array of term objects |
 | `terms[].termId` | `string` | Optional | Unique ID (e.g., `"2025-2026-2"`); unique within file |
 | `terms[].name` | `string` | **Required** | Display name (e.g., `"2025-2026 Spring"`) |
-| `terms[].startDate` | `string` | **Required** | **Monday of Week 1** in `YYYY-MM-DD` (must fall on Monday) |
+| `terms[].weekStartDay` | `number` | Optional | First day of week: `1` (Monday, default / omit) or `7` (Sunday, only if portal uses Sunday-first weeks) |
+| `terms[].startDate` | `string` | **Required** | Week 1 start date in `YYYY-MM-DD` (must fall on Monday when `weekStartDay` is `1`/omitted, or Sunday when `7`) |
 | `terms[].totalWeeks` | `number` | **Required** | Positive integer `>= 1` (no upper cap) |
 | `terms[].timeSlots` | `array` | **Required** | Non-empty bell schedule, `section` consecutive `1..N` |
 | `timeSlots[].section` | `number` | **Required** | Period index `1, 2, 3, ...` |
@@ -237,9 +239,12 @@ for idx, t in enumerate(terms, 1):
             assert tid.strip() not in seen_ids, f"Duplicate termId: {tid}"
             seen_ids.add(tid.strip())
     resolved_ids.add(tid.strip() if isinstance(tid, str) and tid.strip() else t["name"].strip())
+    wsd = t.get("weekStartDay", 1)
+    assert is_int(wsd) and wsd in (1, 7), f"Term #{idx} weekStartDay must be 1 or 7"
     sd = t.get("startDate")
     assert isinstance(sd, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", sd), f"Term #{idx} invalid startDate"
-    assert datetime.date.fromisoformat(sd).weekday() == 0, f"Term #{idx} startDate ({sd}) is not Monday"
+    expected_wd = 6 if wsd == 7 else 0
+    assert datetime.date.fromisoformat(sd).weekday() == expected_wd, f"Term #{idx} startDate ({sd}) does not match weekStartDay={wsd}"
     tw = t.get("totalWeeks")
     assert is_int(tw) and tw >= 1, f"Term #{idx} invalid totalWeeks"
 

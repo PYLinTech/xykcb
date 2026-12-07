@@ -185,6 +185,7 @@ const weekPlacedBlocks = computed(() => {
   return placeWeekGridBlocks({
     courses: scheduleStore.weekCourses,
     visibleDayCount,
+    sundayFirst: scheduleStore.isSundayFirst,
     useLargeSection,
     largeSectionInfo: scheduleStore.largeSectionInfo,
     timeSlots: scheduleStore.timeSlots,

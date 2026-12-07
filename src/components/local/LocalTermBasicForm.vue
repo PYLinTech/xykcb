@@ -2,10 +2,12 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { TermConfig } from '@/api/types';
+import SegmentedControl from '@/components/ui/SegmentedControl.vue';
 import {
-  alignDateToMonday,
+  alignDateToWeekStart,
   cloneTimeSlots,
   formatLocalDate,
+  parseLocalDate,
 } from '@/domain/localTermPresets';
 import { getTermWeekInfo } from '@/domain/scheduleEngine';
 
@@ -64,8 +66,37 @@ function toggleDatePopover(): void {
   datePopoverOpen.value = !datePopoverOpen.value;
 }
 
+const weekStartDay = computed<1 | 7>(() => (props.modelValue.weekStartDay === 7 ? 7 : 1));
+const weekStartOptions = computed(() => [
+  { value: '1', label: t('schedule.localTerms.weekStartMonday') },
+  { value: '7', label: t('schedule.localTerms.weekStartSunday') },
+]);
+const weekStartModel = computed<string>({
+  get: () => String(weekStartDay.value),
+  set: (val) => {
+    if (props.disabled) return;
+    const nextDay: 1 | 7 = val === '7' ? 7 : 1;
+    if (nextDay === weekStartDay.value) return;
+    const curDate = parseLocalDate(props.modelValue.startDate);
+    let nextStartDate = props.modelValue.startDate;
+    if (curDate) {
+      if (nextDay === 1 && curDate.getDay() === 0) {
+        nextStartDate = formatLocalDate(
+          new Date(curDate.getFullYear(), curDate.getMonth(), curDate.getDate() + 1)
+        );
+      } else {
+        nextStartDate = alignDateToWeekStart(props.modelValue.startDate || todayStr, nextDay);
+      }
+    }
+    updateTerm({
+      weekStartDay: nextDay === 7 ? 7 : undefined,
+      startDate: nextStartDate,
+    });
+  },
+});
+
 function handleDateSelect(dateStr: string): void {
-  updateTerm({ startDate: alignDateToMonday(dateStr) });
+  updateTerm({ startDate: alignDateToWeekStart(dateStr, weekStartDay.value) });
   datePopoverOpen.value = false;
 }
 
@@ -101,9 +132,24 @@ function handleTotalWeeksInput(event: Event): void {
       </div>
     </label>
 
+    <div class="week-start-row" :class="{ 'is-disabled': disabled }">
+      <span class="field-label">{{ t('schedule.localTerms.weekStartLabel') }}</span>
+      <SegmentedControl
+        v-model="weekStartModel"
+        :options="weekStartOptions"
+        :aria-label="t('schedule.localTerms.weekStartLabel')"
+      />
+    </div>
+
     <div class="editor-two-col">
       <div class="field-block">
-        <span class="field-label">{{ t('schedule.localTerms.startDateLabel') }}</span>
+        <span class="field-label">
+          {{
+            weekStartDay === 7
+              ? t('schedule.localTerms.startDateSundayLabel')
+              : t('schedule.localTerms.startDateLabel')
+          }}
+        </span>
         <button
           ref="dateTriggerRef"
           type="button"
@@ -130,7 +176,12 @@ function handleTotalWeeksInput(event: Event): void {
           :open="datePopoverOpen"
           :anchor-el="dateTriggerRef"
           :model-value="modelValue.startDate || todayStr"
-          :aria-label="t('schedule.localTerms.startDateLabel')"
+          :week-start-day="weekStartDay"
+          :aria-label="
+            weekStartDay === 7
+              ? t('schedule.localTerms.startDateSundayLabel')
+              : t('schedule.localTerms.startDateLabel')
+          "
           :z-index="120"
           @update:model-value="handleDateSelect"
           @close="datePopoverOpen = false"
@@ -335,6 +386,19 @@ function handleTotalWeeksInput(event: Event): void {
 .term-week-preview {
   font-size: 12px;
   color: var(--text-2);
+}
+
+.week-start-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.week-start-row.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 @media (max-width: 440px) {

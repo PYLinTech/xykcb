@@ -7,6 +7,7 @@ import type {
   TermMeta,
   TimeSlot,
   UnscheduledCourse,
+  WeekStartDay,
 } from '@/api/types';
 import {
   buildScheduleResponseFromLocalTerms,
@@ -22,6 +23,7 @@ import {
   computeTermWeekDelta,
   detectCurrentTermAndWeek,
   formatDateOnly,
+  getPartnerWeekShiftForWeekday,
   getTermWeekInfo,
   getWeekDates,
   mergeCoupleDisplayCourses,
@@ -45,7 +47,7 @@ import {
   type LocalTermsStoredSection,
   type ScheduleBootSnapshot,
 } from '@/platform/localDataStore';
-import { isLocalAccount, useAuthStore } from './auth';
+import { isLocalAccount, useAuthStore, type StoredAccount } from './auth';
 import { useCoupleSpaceStore } from './coupleSpace';
 import { useCustomCoursesStore } from './customCourses';
 import { useSettingsStore } from './settings';
@@ -252,8 +254,20 @@ export const useScheduleStore = defineStore('schedule', () => {
   let partnerRefreshSeq = 0;
   let lastCachedAt = 0;
   let lastBootSnapshotKey = '';
+  const BOOT_SNAPSHOT_THROTTLE_MS = 250;
+  let lastBootSyncAt = 0;
+  let bootSyncTimer: number | null = null;
+  let bootSyncPending = false;
   let partnerInFlight: { accountId: string; promise: Promise<void> } | null = null;
   let midnightTimer: number | null = null;
+
+  function clearBootSyncTimer(): void {
+    if (bootSyncTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(bootSyncTimer);
+      bootSyncTimer = null;
+    }
+    bootSyncPending = false;
+  }
 
   function syncTodayStr(): void {
     const prevToday = todayStr.value;
@@ -286,12 +300,21 @@ export const useScheduleStore = defineStore('schedule', () => {
     const onVisibility = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         syncTodayStr();
+      } else if (document.visibilityState === 'hidden' && bootSyncPending) {
+        flushBootSnapshotNow();
+      }
+    };
+    const onPageHide = () => {
+      if (bootSyncPending) {
+        flushBootSnapshotNow();
       }
     };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
     }
+    window.addEventListener('pagehide', onPageHide);
     onScopeDispose(() => {
+      clearBootSyncTimer();
       if (midnightTimer !== null) {
         window.clearTimeout(midnightTimer);
         midnightTimer = null;
@@ -299,7 +322,26 @@ export const useScheduleStore = defineStore('schedule', () => {
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
       }
+      window.removeEventListener('pagehide', onPageHide);
     });
+  }
+
+  const activeSchoolSundayFirst = computed<boolean>(
+    () => !authStore.isLocalActive && authStore.currentSchool?.weekStartDay === 7
+  );
+
+  function fallbackSundayFirstForAccount(account?: StoredAccount | null): boolean {
+    if (!account || isLocalAccount(account) || !account.school) return false;
+    return authStore.schools.find((s) => s.id === account.school)?.weekStartDay === 7;
+  }
+
+  function resolveTermSundayFirst(
+    term: TermConfig | null | undefined,
+    fallbackSundayFirst: boolean
+  ): boolean {
+    if (term?.weekStartDay === 7) return true;
+    if (term?.weekStartDay === 1) return false;
+    return fallbackSundayFirst;
   }
 
   function isLocalAccountId(accountId: string): boolean {
@@ -401,7 +443,8 @@ export const useScheduleStore = defineStore('schedule', () => {
         const detected = detectCurrentTermAndWeek(
           res.terms || [],
           res.activeTermId || res.currentTermId,
-          todayStr.value
+          todayStr.value,
+          fallbackSundayFirstForAccount(partner)
         );
         writeScheduleCache(targetId, res, detected.termId, Date.now());
       } catch {
@@ -485,6 +528,22 @@ export const useScheduleStore = defineStore('schedule', () => {
       opts?.merge && scheduleData.value
         ? mergeScheduleData(scheduleData.value, data, preferredTermId)
         : data;
+    if (
+      scheduleData.value &&
+      (!preferredTermId || preferredTermId === selectedTermId.value)
+    ) {
+      try {
+        if (JSON.stringify(scheduleData.value) === JSON.stringify(nextData)) {
+          lastCachedAt = opts?.cachedAt ?? Date.now();
+          if (opts?.persist !== false) {
+            persistCache(lastCachedAt);
+          }
+          return;
+        }
+      } catch {
+        // Fall through to full replacement if serialization fails
+      }
+    }
     scheduleData.value = nextData;
     const prevTermId = selectedTermId.value;
     const prevWeek = selectedWeek.value;
@@ -500,7 +559,7 @@ export const useScheduleStore = defineStore('schedule', () => {
           nextData.terms || [],
           prevTermId,
           todayStr.value,
-          authStore.school === 'usc'
+          activeSchoolSundayFirst.value
         );
         selectedWeek.value = detected.week > 0 ? detected.week : 1;
       }
@@ -509,7 +568,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         nextData.terms || [],
         preferredTermId || nextData.activeTermId || nextData.currentTermId,
         todayStr.value,
-        authStore.school === 'usc'
+        activeSchoolSundayFirst.value
       );
       selectedTermId.value = detected.termId;
       selectedWeek.value = detected.week > 0 ? detected.week : 1;
@@ -577,7 +636,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         scheduleData.value!.terms,
         termId,
         todayStr.value,
-        authStore.school === 'usc'
+        activeSchoolSundayFirst.value
       );
       selectedWeek.value = detected.week > 0 ? detected.week : 1;
       if (!authStore.isLocalActive) {
@@ -694,7 +753,8 @@ export const useScheduleStore = defineStore('schedule', () => {
     detectCurrentTermAndWeek(
       scheduleData.value?.terms || [],
       scheduleData.value?.currentTermId,
-      todayStr.value
+      todayStr.value,
+      activeSchoolSundayFirst.value
     )
   );
 
@@ -786,8 +846,24 @@ export const useScheduleStore = defineStore('schedule', () => {
     }));
   });
 
+  const isSundayFirst = computed<boolean>(() =>
+    resolveTermSundayFirst(activeTermConfig.value, activeSchoolSundayFirst.value)
+  );
+  const weekStartDay = computed<WeekStartDay>(() => (isSundayFirst.value ? 7 : 1));
+  const partnerIsSundayFirst = computed<boolean>(() =>
+    resolveTermSundayFirst(
+      partnerTermConfig.value,
+      fallbackSundayFirstForAccount(coupleStore.activePartnerAccount)
+    )
+  );
+
   const partnerWeekDelta = computed<number>(() =>
-    computeTermWeekDelta(activeTermConfig.value, partnerTermConfig.value)
+    computeTermWeekDelta(
+      activeTermConfig.value,
+      partnerTermConfig.value,
+      isSundayFirst.value,
+      partnerIsSundayFirst.value
+    )
   );
 
   const partnerMergedCourses = computed<DisplayCourse[]>(() => {
@@ -825,7 +901,9 @@ export const useScheduleStore = defineStore('schedule', () => {
     return mergeCoupleDisplayCourses(
       primaryMergedCourses.value,
       partnerMergedCourses.value,
-      partnerWeekDelta.value
+      partnerWeekDelta.value,
+      isSundayFirst.value,
+      partnerIsSundayFirst.value
     );
   });
 
@@ -849,18 +927,27 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (!coupleStore.isActivePrimary || partner.length === 0) {
       return primaryList;
     }
-    const partnerWeek = w + partnerWeekDelta.value;
-    if (partnerWeek < 1) return primaryList;
-    const partnerList = partner.filter((c) => c.weeks.includes(partnerWeek));
+    const partnerList = partner.filter((c) => {
+      const shift = getPartnerWeekShiftForWeekday(
+        c.weekday,
+        partnerWeekDelta.value,
+        isSundayFirst.value,
+        partnerIsSundayFirst.value
+      );
+      const partnerWeek = w + shift;
+      return partnerWeek >= 1 && c.weeks.includes(partnerWeek);
+    });
     return [...primaryList, ...partnerList];
   });
 
   const weekDates = computed(() => {
     const w = typeof selectedWeek.value === 'number' ? selectedWeek.value : currentTermAndWeek.value.week;
-    return getWeekDates(activeTermConfig.value, w);
+    return getWeekDates(activeTermConfig.value, w, isSundayFirst.value);
   });
 
-  const dayWeekInfo = computed(() => getTermWeekInfo(activeTermConfig.value, selectedDate.value));
+  const dayWeekInfo = computed(() =>
+    getTermWeekInfo(activeTermConfig.value, selectedDate.value, isSundayFirst.value)
+  );
 
   const dayCourses = computed<DisplayCourse[]>(() => {
     const info = dayWeekInfo.value;
@@ -873,7 +960,11 @@ export const useScheduleStore = defineStore('schedule', () => {
       return primaryList;
     }
     const partnerInfo = partnerTermConfig.value?.startDate
-      ? getTermWeekInfo(partnerTermConfig.value, selectedDate.value)
+      ? getTermWeekInfo(
+          partnerTermConfig.value,
+          selectedDate.value,
+          partnerIsSundayFirst.value
+        )
       : info;
     const partnerList =
       !partnerInfo || partnerInfo.outOfRange
@@ -891,7 +982,7 @@ export const useScheduleStore = defineStore('schedule', () => {
 
   function hasCourseOnDate(dateStr: string): boolean {
     const { primary, partner } = coupleDisplayPair.value;
-    const primaryInfo = getTermWeekInfo(activeTermConfig.value, dateStr);
+    const primaryInfo = getTermWeekInfo(activeTermConfig.value, dateStr, isSundayFirst.value);
     if (
       primaryInfo &&
       !primaryInfo.outOfRange &&
@@ -905,7 +996,11 @@ export const useScheduleStore = defineStore('schedule', () => {
       return false;
     }
     const partnerInfo = partnerTermConfig.value?.startDate
-      ? getTermWeekInfo(partnerTermConfig.value, dateStr)
+      ? getTermWeekInfo(
+          partnerTermConfig.value,
+          dateStr,
+          partnerIsSundayFirst.value
+        )
       : primaryInfo;
     return Boolean(
       partnerInfo &&
@@ -1073,11 +1168,23 @@ export const useScheduleStore = defineStore('schedule', () => {
         }));
 
     const courses: BootSnapshotCourse[] = mergedCourses.value.map((c) => {
+      let weeks = [...c.weeks];
+      if (c.ownerRole === 'secondary') {
+        const shift = getPartnerWeekShiftForWeekday(
+          c.weekday,
+          partnerWeekDelta.value,
+          isSundayFirst.value,
+          partnerIsSundayFirst.value
+        );
+        if (shift !== 0) {
+          weeks = weeks.map((wk) => wk - shift).filter((wk) => wk > 0);
+        }
+      }
       const entry: BootSnapshotCourse = {
         n: c.name,
         d: c.weekday,
         s: [...c.sections],
-        w: [...c.weeks],
+        w: weeks,
         c: c.tone,
       };
       if (c.location) entry.l = c.location;
@@ -1092,6 +1199,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       termId,
       termName,
       startDate: termCfg?.startDate || '',
+      ...(isSundayFirst.value ? { weekStartDay: 7 as const } : {}),
       totalWeeks: totalWeeks.value,
       view: viewType.value,
       selectedWeek: selectedWeek.value,
@@ -1105,24 +1213,57 @@ export const useScheduleStore = defineStore('schedule', () => {
     };
   }
 
-  function syncBootSnapshot(): void {
+  function syncBootSnapshot(): boolean {
     const accountId = authStore.activeAccountId;
-    if (!accountId) return;
+    if (!accountId) return false;
     const snapshot = buildBootSnapshot();
-    if (!snapshot) return;
+    if (!snapshot) return false;
     try {
       const nextJson = JSON.stringify(snapshot);
       const cacheKey = `${accountId}:${nextJson}`;
-      if (cacheKey === lastBootSnapshotKey) return;
+      if (cacheKey === lastBootSnapshotKey) return true;
       lastBootSnapshotKey = cacheKey;
       writeAccountSection(accountId, 'bootSnapshot', snapshot);
     } catch {
       // Ignore storage errors when persisting boot snapshot
     }
+    return true;
+  }
+
+  function flushBootSnapshotNow(): void {
+    clearBootSyncTimer();
+    if (syncBootSnapshot()) {
+      lastBootSyncAt = Date.now();
+    }
+  }
+
+  function scheduleSyncBootSnapshot(): void {
+    if (typeof window === 'undefined') {
+      syncBootSnapshot();
+      return;
+    }
+    const now = Date.now();
+    const elapsed = lastBootSyncAt > 0 ? now - lastBootSyncAt : BOOT_SNAPSHOT_THROTTLE_MS;
+    if (elapsed >= BOOT_SNAPSHOT_THROTTLE_MS) {
+      flushBootSnapshotNow();
+      return;
+    }
+    bootSyncPending = true;
+    if (bootSyncTimer === null) {
+      const remaining = Math.max(16, BOOT_SNAPSHOT_THROTTLE_MS - elapsed);
+      bootSyncTimer = window.setTimeout(() => {
+        bootSyncTimer = null;
+        if (bootSyncPending) {
+          flushBootSnapshotNow();
+        }
+      }, remaining);
+    }
   }
 
   function clearLocalSchedule(): void {
     if (authStore.isLocalActive) return;
+    clearBootSyncTimer();
+    lastBootSyncAt = 0;
     clearAccountScheduleCache(authStore.activeAccountId);
     lastBootSnapshotKey = '';
     removeAccountSection(authStore.activeAccountId, 'bootSnapshot');
@@ -1139,6 +1280,8 @@ export const useScheduleStore = defineStore('schedule', () => {
   function reset(): void {
     refreshSeq += 1;
     partnerRefreshSeq += 1;
+    clearBootSyncTimer();
+    lastBootSyncAt = 0;
     partnerInFlight = null;
     loading.value = false;
     partnerLoading.value = false;
@@ -1183,6 +1326,9 @@ export const useScheduleStore = defineStore('schedule', () => {
       selectedWeek.value,
       viewType.value,
       activeTermConfig.value,
+      isSundayFirst.value,
+      partnerIsSundayFirst.value,
+      partnerWeekDelta.value,
       mergedCourses.value,
       settingsStore.showWeekend,
       settingsStore.showGridLines,
@@ -1191,7 +1337,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       settingsStore.largeSection,
     ],
     () => {
-      syncBootSnapshot();
+      scheduleSyncBootSnapshot();
     },
     { flush: 'post', immediate: true }
   );
@@ -1213,6 +1359,9 @@ export const useScheduleStore = defineStore('schedule', () => {
     effectiveTermId,
     availableTerms,
     activeTermConfig,
+    weekStartDay,
+    isSundayFirst,
+    partnerIsSundayFirst,
     partnerTermConfig,
     isCrossSchoolCouple,
     partnerTimeSlots,

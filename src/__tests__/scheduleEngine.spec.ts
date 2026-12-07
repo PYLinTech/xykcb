@@ -3,11 +3,14 @@ import type { CourseItem, TermConfig } from '@/api/types';
 import {
   buildLargeSectionInfo,
   computeContiguousSpans,
+  computeTermWeekDelta,
   detectCurrentTermAndWeek,
   formatDateOnly,
   formatNumberRanges,
   getFirstWeekMonday,
+  getFirstWeekStart,
   getTermWeekInfo,
+  getVisibleWeekdays,
   getWeekDates,
   groupSemesterCourses,
   mergeCoupleDisplayCourses,
@@ -893,5 +896,98 @@ describe('scheduleEngine', () => {
     expect(withWeekOne.primary).toHaveLength(1);
     expect(withWeekOne.partner).toHaveLength(1);
     expect(withWeekOne.primary[0].isSharedWithPartner).toBeUndefined();
+  });
+
+  it('supports generalized Sunday-first weeks across date mapping, delta calculation, and grid columns', () => {
+    const sundayTerm: TermConfig = {
+      ...sampleTerm,
+      termId: '2026-2027-1',
+      startDate: '2026-09-06', // Sunday
+      weekStartDay: 7,
+    };
+    const mondayTerm: TermConfig = {
+      ...sampleTerm,
+      termId: '2026-2027-1',
+      startDate: '2026-09-07', // Monday of same teaching week
+      weekStartDay: 1,
+    };
+
+    expect(formatDateOnly(getFirstWeekStart(new Date(2026, 8, 7), true))).toBe('2026-09-06');
+    expect(getVisibleWeekdays(true, true)).toEqual([7, 1, 2, 3, 4, 5, 6]);
+    expect(getVisibleWeekdays(false, true)).toEqual([1, 2, 3, 4, 5]);
+
+    // Sunday belongs to Week 1 (not previous week) and Week 2 starts on next Sunday
+    expect(getTermWeekInfo(sundayTerm, '2026-09-06')).toEqual({
+      week: 1,
+      dayOfWeek: 7,
+      outOfRange: false,
+    });
+    expect(getTermWeekInfo(sundayTerm, '2026-09-13')).toEqual({
+      week: 2,
+      dayOfWeek: 7,
+      outOfRange: false,
+    });
+
+    const week1Dates = getWeekDates(sundayTerm, 1)!;
+    expect(week1Dates[7]?.dateStr).toBe('2026-09-06');
+    expect(week1Dates[1]?.dateStr).toBe('2026-09-07');
+    expect(week1Dates[6]?.dateStr).toBe('2026-09-12');
+
+    // Sunday-first term starting Sep 6 aligns with Monday-first term starting Sep 7 (delta = 0)
+    expect(computeTermWeekDelta(sundayTerm, mondayTerm)).toBe(0);
+    expect(computeTermWeekDelta(mondayTerm, sundayTerm)).toBe(0);
+
+    // detectCurrentTermAndWeek reads term.weekStartDay even when fallbackSundayFirst is false
+    expect(detectCurrentTermAndWeek([sundayTerm], undefined, '2026-09-13')).toEqual({
+      termId: '2026-2027-1',
+      week: 2,
+    });
+
+    const largeSectionInfo = buildLargeSectionInfo(
+      sampleTerm.mergeableSections,
+      sampleTerm.timeSlots
+    );
+    const sunCourse: DisplayCourse = {
+      id: 'sun_c',
+      termId: '2026-2027-1',
+      name: '周日实验课',
+      teacher: '陈老师',
+      location: '实验楼',
+      weekday: 7,
+      sections: [1, 2],
+      weeks: [1, 2],
+      tone: 'emerald',
+    };
+    const monCourse: DisplayCourse = {
+      ...sunCourse,
+      id: 'mon_c',
+      name: '周一数学',
+      weekday: 1,
+    };
+
+    const fullWeek = placeWeekGridBlocks({
+      courses: [sunCourse, monCourse],
+      visibleDayCount: 7,
+      sundayFirst: true,
+      useLargeSection: true,
+      largeSectionInfo,
+      timeSlots: sampleTerm.timeSlots,
+    });
+    expect(fullWeek.map((b) => [b.course.id, b.gridColumn])).toEqual([
+      ['sun_c', 2], // Sunday in first day column
+      ['mon_c', 3], // Monday in second day column
+    ]);
+
+    const fiveDay = placeWeekGridBlocks({
+      courses: [sunCourse, monCourse],
+      visibleDayCount: 5,
+      sundayFirst: true,
+      useLargeSection: true,
+      largeSectionInfo,
+      timeSlots: sampleTerm.timeSlots,
+    });
+    expect(fiveDay.map((b) => [b.course.id, b.gridColumn])).toEqual([
+      ['mon_c', 2], // Monday shifts to first day column when weekend is hidden
+    ]);
   });
 });

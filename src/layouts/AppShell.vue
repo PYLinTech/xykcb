@@ -26,22 +26,16 @@ export function createShellViewResolver() {
 </script>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterView, useRoute, useRouter } from 'vue-router';
+import CollapsibleBottomTabBar from '@/components/liquid-glass/CollapsibleBottomTabBar.vue';
+import LiquidGlassNavBar, { type NavBarItem } from '@/components/liquid-glass/LiquidGlassNavBar.vue';
 import AppLogo from '@/components/ui/AppLogo.vue';
-import type { NavBarItem } from '@/components/liquid-glass/LiquidGlassNavBar.vue';
 import { pauseBackdropTemporarily } from '@/composables/useAnimationPause';
 import { useViewport } from '@/composables/useViewport';
 
 const ROUTE_MASK_DELAY_MS = 160;
-
-const CollapsibleBottomTabBar = defineAsyncComponent(
-  () => import('@/components/liquid-glass/CollapsibleBottomTabBar.vue')
-);
-const LiquidGlassNavBar = defineAsyncComponent(
-  () => import('@/components/liquid-glass/LiquidGlassNavBar.vue')
-);
 
 const { t } = useI18n();
 const route = useRoute();

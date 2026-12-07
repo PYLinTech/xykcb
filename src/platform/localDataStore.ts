@@ -3,6 +3,7 @@ import { safeStorageGet, safeStorageKeys, safeStorageRemove, safeStorageSet } fr
 
 export const COMMON_STORAGE_KEY = 'xykcb:common';
 const ACCOUNT_STORAGE_PREFIX = 'xykcb:account:';
+const WALLPAPER_STORAGE_PREFIX = 'xykcb:wallpaper:';
 export const GUEST_SCOPE = '__guest__';
 export const V4_MIGRATED_SESSION_TOKEN = 'v4-migrated';
 
@@ -42,6 +43,7 @@ export interface ScheduleBootSnapshot {
   termId: string;
   termName: string;
   startDate: string;
+  weekStartDay?: 1 | 7;
   totalWeeks: number;
   view: 'weekView' | 'dayView' | 'semesterView';
   selectedWeek: number | 'all';
@@ -141,6 +143,13 @@ export function getAccountStorageKey(accountId?: string | null): string {
   return `${ACCOUNT_STORAGE_PREFIX}${scope}`;
 }
 
+/** Return the standalone `localStorage` key for an account's (or guest's) wallpaper. */
+export function getWallpaperStorageKey(accountId?: string | null): string {
+  return `${WALLPAPER_STORAGE_PREFIX}${normalizeAccountScope(accountId)}`;
+}
+
+const parsedStorageCache = new Map<string, { raw: string; parsed: Record<string, unknown> }>();
+
 function parsePlainObject(raw: string | null): Record<string, unknown> | null {
   if (!raw) return null;
   try {
@@ -152,6 +161,41 @@ function parsePlainObject(raw: string | null): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+function cloneStorageValue<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cloneStorageValue(item)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (item !== undefined) {
+        out[key] = cloneStorageValue(item);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function parseStorageObject(key: string): Record<string, unknown> | null {
+  const raw = safeStorageGet(key);
+  if (!raw) {
+    parsedStorageCache.delete(key);
+    return null;
+  }
+  const cached = parsedStorageCache.get(key);
+  if (cached && cached.raw === raw) {
+    return cached.parsed;
+  }
+  const parsed = parsePlainObject(raw);
+  if (!parsed) {
+    parsedStorageCache.delete(key);
+    return null;
+  }
+  parsedStorageCache.set(key, { raw, parsed });
+  return parsed;
 }
 
 function hasPopulatedDataKeys(obj: Record<string, unknown>): boolean {
@@ -211,9 +255,8 @@ function sanitizeAccountChunk(raw: unknown): AccountChunkRecord {
   return chunk;
 }
 
-/** Read the shared cross-account chunk (`xykcb:common`). */
-export function readCommonChunk(): CommonChunkRecord {
-  const parsed = parsePlainObject(safeStorageGet(COMMON_STORAGE_KEY));
+function readCommonChunkInternal(): CommonChunkRecord {
+  const parsed = parseStorageObject(COMMON_STORAGE_KEY);
   if (!parsed) return {};
   return {
     version: typeof parsed.version === 'number' ? parsed.version : STORAGE_SCHEMA_VERSION,
@@ -223,6 +266,11 @@ export function readCommonChunk(): CommonChunkRecord {
     ...(parsed.onboarding !== undefined ? { onboarding: parsed.onboarding } : {}),
     ...(parsed.guest !== undefined ? { guest: sanitizeAccountChunk(parsed.guest) } : {}),
   };
+}
+
+/** Read the shared cross-account chunk (`xykcb:common`). */
+export function readCommonChunk(): CommonChunkRecord {
+  return cloneStorageValue(readCommonChunkInternal());
 }
 
 /** Persist the shared cross-account chunk (`xykcb:common`), removing it if empty. */
@@ -245,49 +293,60 @@ function writeCommonChunk(chunk: CommonChunkRecord): boolean {
 
   if (!hasPopulatedDataKeys(next)) {
     safeStorageRemove(COMMON_STORAGE_KEY);
+    parsedStorageCache.delete(COMMON_STORAGE_KEY);
     return true;
   }
-  return safeStorageSet(COMMON_STORAGE_KEY, JSON.stringify(next));
+  const serialized = JSON.stringify(next);
+  const ok = safeStorageSet(COMMON_STORAGE_KEY, serialized);
+  if (ok) {
+    parsedStorageCache.set(COMMON_STORAGE_KEY, { raw: serialized, parsed: next });
+  } else {
+    parsedStorageCache.delete(COMMON_STORAGE_KEY);
+  }
+  return ok;
 }
 
 export function readCommonSection<T>(section: CommonSectionName, fallback: T): T {
-  const chunk = readCommonChunk();
+  const chunk = readCommonChunkInternal();
   const value = chunk[section];
-  return value === undefined ? fallback : (value as T);
+  return value === undefined ? fallback : cloneStorageValue(value as T);
 }
 
 export function writeCommonSection(section: CommonSectionName, value: unknown): boolean {
-  const chunk = readCommonChunk();
+  const chunk = readCommonChunkInternal();
   if (value === undefined || value === null) {
     delete chunk[section];
   } else if (section === 'guest') {
-    chunk.guest = sanitizeAccountChunk(value);
+    chunk.guest = sanitizeAccountChunk(cloneStorageValue(value));
   } else {
-    chunk[section] = value;
+    chunk[section] = cloneStorageValue(value);
   }
   return writeCommonChunk(chunk);
 }
 
 export function removeCommonSection(section: CommonSectionName): void {
-  const chunk = readCommonChunk();
+  const chunk = readCommonChunkInternal();
   if (!(section in chunk)) return;
   delete chunk[section];
   writeCommonChunk(chunk);
 }
 
-/** Read a single account's chunk (or guest section inside `xykcb:common`). */
-export function readAccountChunk(accountId?: string | null): AccountChunkRecord {
+function readAccountChunkInternal(accountId?: string | null): AccountChunkRecord {
   if (isGuestScope(accountId)) {
-    const common = readCommonChunk();
+    const common = readCommonChunkInternal();
     return sanitizeAccountChunk(common.guest);
   }
   const key = getAccountStorageKey(accountId);
   if (!key) return {};
-  return sanitizeAccountChunk(parsePlainObject(safeStorageGet(key)));
+  return sanitizeAccountChunk(parseStorageObject(key));
 }
 
-/** Persist a single account's chunk (or guest section inside `xykcb:common`). */
-export function writeAccountChunk(
+/** Read a single account's chunk (or guest section inside `xykcb:common`). */
+export function readAccountChunk(accountId?: string | null): AccountChunkRecord {
+  return cloneStorageValue(readAccountChunkInternal(accountId));
+}
+
+function writeAccountChunkInternal(
   accountId: string | null | undefined,
   chunk: AccountChunkRecord
 ): boolean {
@@ -297,15 +356,42 @@ export function writeAccountChunk(
       removeCommonSection('guest');
       return true;
     }
-    return writeCommonSection('guest', clean);
+    const common = readCommonChunkInternal();
+    common.guest = clean;
+    return writeCommonChunk(common);
   }
   const key = getAccountStorageKey(accountId);
   if (!key) return false;
   if (!hasPopulatedDataKeys(clean as Record<string, unknown>)) {
     safeStorageRemove(key);
+    parsedStorageCache.delete(key);
     return true;
   }
-  return safeStorageSet(key, JSON.stringify({ version: STORAGE_SCHEMA_VERSION, ...clean }));
+  const payload: Record<string, unknown> = { version: STORAGE_SCHEMA_VERSION, ...clean };
+  const serialized = JSON.stringify(payload);
+  const ok = safeStorageSet(key, serialized);
+  if (ok) {
+    parsedStorageCache.set(key, { raw: serialized, parsed: payload });
+  } else {
+    parsedStorageCache.delete(key);
+  }
+  return ok;
+}
+
+/** Persist a single account's chunk (or guest section inside `xykcb:common`). */
+export function writeAccountChunk(
+  accountId: string | null | undefined,
+  chunk: AccountChunkRecord
+): boolean {
+  return writeAccountChunkInternal(accountId, cloneStorageValue(chunk));
+}
+
+function stripLegacyWallpaper(accountId: string | null | undefined): void {
+  const chunk = readAccountChunkInternal(accountId);
+  if ('wallpaper' in chunk) {
+    delete chunk.wallpaper;
+    writeAccountChunkInternal(accountId, chunk);
+  }
 }
 
 export function readAccountSection<T>(
@@ -313,9 +399,26 @@ export function readAccountSection<T>(
   section: AccountSectionName,
   fallback: T
 ): T {
-  const chunk = readAccountChunk(accountId);
+  if (section === 'wallpaper') {
+    const wpKey = getWallpaperStorageKey(accountId);
+    const dedicated = safeStorageGet(wpKey);
+    if (dedicated) {
+      return dedicated as T;
+    }
+    const chunk = readAccountChunkInternal(accountId);
+    const legacy =
+      typeof chunk.wallpaper === 'string' && chunk.wallpaper.length > 0 ? chunk.wallpaper : '';
+    if (legacy) {
+      if (safeStorageSet(wpKey, legacy)) {
+        stripLegacyWallpaper(accountId);
+      }
+      return legacy as T;
+    }
+    return fallback;
+  }
+  const chunk = readAccountChunkInternal(accountId);
   const value = chunk[section];
-  return value === undefined ? fallback : (value as T);
+  return value === undefined ? fallback : cloneStorageValue(value as T);
 }
 
 export function writeAccountSection(
@@ -323,33 +426,51 @@ export function writeAccountSection(
   section: AccountSectionName,
   value: unknown
 ): boolean {
-  const chunk = readAccountChunk(accountId);
+  if (section === 'wallpaper') {
+    const wpKey = getWallpaperStorageKey(accountId);
+    const nextVal = typeof value === 'string' ? value : '';
+    const ok = nextVal.length > 0 ? safeStorageSet(wpKey, nextVal) : (safeStorageRemove(wpKey), true);
+    if (ok) {
+      stripLegacyWallpaper(accountId);
+    }
+    return ok;
+  }
+  const chunk = readAccountChunkInternal(accountId);
   if (value === undefined || value === null) {
     delete chunk[section];
   } else {
-    (chunk as Record<string, unknown>)[section] = value;
+    (chunk as Record<string, unknown>)[section] = cloneStorageValue(value);
   }
-  return writeAccountChunk(accountId, chunk);
+  return writeAccountChunkInternal(accountId, chunk);
 }
 
 export function removeAccountSection(
   accountId: string | null | undefined,
   section: AccountSectionName
 ): void {
-  const chunk = readAccountChunk(accountId);
+  if (section === 'wallpaper') {
+    safeStorageRemove(getWallpaperStorageKey(accountId));
+    stripLegacyWallpaper(accountId);
+    return;
+  }
+  const chunk = readAccountChunkInternal(accountId);
   if (!(section in chunk)) return;
   delete chunk[section];
-  writeAccountChunk(accountId, chunk);
+  writeAccountChunkInternal(accountId, chunk);
 }
 
 /** Remove an entire account chunk from `localStorage`. */
 export function removeAccountChunk(accountId?: string | null): void {
+  safeStorageRemove(getWallpaperStorageKey(accountId));
   if (isGuestScope(accountId)) {
     removeCommonSection('guest');
     return;
   }
   const key = getAccountStorageKey(accountId);
-  if (key) safeStorageRemove(key);
+  if (key) {
+    safeStorageRemove(key);
+    parsedStorageCache.delete(key);
+  }
 }
 
 /** List every account ID that currently has a `xykcb:account:<id>` JSON chunk. */
@@ -365,26 +486,46 @@ export function listStoredAccountIds(): string[] {
   return ids;
 }
 
-/** Delete any `xykcb:account:<id>` chunks whose account ID is not in `activeAccountIds`. */
+/** List every scope ID that currently has a `xykcb:wallpaper:<scope>` key. */
+export function listStoredWallpaperIds(): string[] {
+  const ids: string[] = [];
+  for (const key of safeStorageKeys()) {
+    if (!key.startsWith(WALLPAPER_STORAGE_PREFIX)) continue;
+    const id = key.slice(WALLPAPER_STORAGE_PREFIX.length);
+    if (id && !ids.includes(id)) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+/** Delete any `xykcb:account:<id>` and `xykcb:wallpaper:<id>` keys whose account ID is not in `activeAccountIds`. */
 export function pruneOrphanedAccountChunks(activeAccountIds: ReadonlySet<string>): number {
-  let removed = 0;
+  const removedIds = new Set<string>();
   for (const id of listStoredAccountIds()) {
     if (id === GUEST_SCOPE) continue;
     if (!activeAccountIds.has(id)) {
       removeAccountChunk(id);
-      removed += 1;
+      removedIds.add(id);
     }
   }
-  return removed;
+  for (const id of listStoredWallpaperIds()) {
+    if (id === GUEST_SCOPE) continue;
+    if (!activeAccountIds.has(id)) {
+      safeStorageRemove(getWallpaperStorageKey(id));
+      removedIds.add(id);
+    }
+  }
+  return removedIds.size;
 }
 
 /** Measure localStorage bucket sizes (UTF-8 bytes) for `CachePane.vue`. */
 export function measureAccountBuckets(activeAccountId?: string | null): AccountStorageBuckets {
   const scope = normalizeAccountScope(activeAccountId);
   const isSignedIn = scope !== GUEST_SCOPE;
-  const activeChunk = readAccountChunk(scope);
+  const activeChunk = readAccountChunkInternal(scope);
 
-  const wallpaper = measureUtf8Bytes(activeChunk.wallpaper || '');
+  const wallpaper = measureUtf8Bytes(readAccountSection<string>(scope, 'wallpaper', ''));
   const schedule = isSignedIn
     ? measureJsonBytes(activeChunk.scheduleCache) + measureJsonBytes(activeChunk.bootSnapshot)
     : 0;
@@ -402,6 +543,13 @@ export function measureAccountBuckets(activeAccountId?: string | null): AccountS
   for (const storedId of listStoredAccountIds()) {
     if (storedId === scope) continue;
     const raw = safeStorageGet(getAccountStorageKey(storedId));
+    if (raw) {
+      otherAccounts += measureUtf8Bytes(raw);
+    }
+  }
+  for (const wpId of listStoredWallpaperIds()) {
+    if (wpId === scope) continue;
+    const raw = safeStorageGet(getWallpaperStorageKey(wpId));
     if (raw) {
       otherAccounts += measureUtf8Bytes(raw);
     }

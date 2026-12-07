@@ -5,11 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as endpoints from '@/api/endpoints';
 import type { ScheduleResponse, TermConfig } from '@/api/types';
 import CoupleSpacePanel from '@/components/features/CoupleSpacePanel.vue';
-import { computeSharedFreeClockRanges, placeWeekGridBlocks } from '@/domain/scheduleEngine';
+import {
+  computeSharedFreeClockRanges,
+  mergeCoupleDisplayCourses,
+  placeWeekGridBlocks,
+} from '@/domain/scheduleEngine';
 import { i18n } from '@/i18n';
 import { signOutAccount, switchActiveAccount } from '@/stores/accountSession';
 import { useAuthStore, type StoredAccount } from '@/stores/auth';
-import { writeAccountSection } from '@/platform/localDataStore';
+import {
+  readAccountSection,
+  writeAccountSection,
+  type ScheduleBootSnapshot,
+} from '@/platform/localDataStore';
 import { useCoupleSpaceStore } from '@/stores/coupleSpace';
 import { useCustomCoursesStore } from '@/stores/customCourses';
 import { useScheduleStore } from '@/stores/schedule';
@@ -1052,5 +1060,217 @@ describe('coupleSpace store & primary-secondary schedule merging', () => {
         durationMinutes: 180,
       },
     ]);
+  });
+
+  it('aligns Sunday courses by calendar date when primary is Monday-first and partner is Sunday-first', async () => {
+    const mondayTerm = makeTerm('2025-2026-2', '2026-03-02');
+    const sundayTerm: TermConfig = {
+      ...makeTerm('2025-2026-2', '2026-03-01'),
+      weekStartDay: 7,
+    };
+
+    seedScheduleCache(
+      'hnit:stu1',
+      JSON.stringify({
+        data: makeSchedule(mondayTerm, [
+          {
+            id: 'p_mon_w1',
+            termId: '2025-2026-2',
+            name: '主账号周一',
+            teacher: '',
+            location: '',
+            weekday: 1,
+            sections: [1, 2],
+            weeks: [1],
+          },
+        ]),
+        selectedTermId: '2025-2026-2',
+        cachedAt: Date.now(),
+      })
+    );
+    seedScheduleCache(
+      'usc:stu2',
+      JSON.stringify({
+        data: makeSchedule(sundayTerm, [
+          {
+            id: 's_mon_w1',
+            termId: '2025-2026-2',
+            name: '伴侣第一周周一(03-02)',
+            teacher: '',
+            location: '',
+            weekday: 1,
+            sections: [3, 4],
+            weeks: [1],
+          },
+          {
+            id: 's_sun_w1',
+            termId: '2025-2026-2',
+            name: '伴侣第一周周日(03-01)',
+            teacher: '',
+            location: '',
+            weekday: 7,
+            sections: [1, 2],
+            weeks: [1],
+          },
+          {
+            id: 's_sun_w2',
+            termId: '2025-2026-2',
+            name: '伴侣第二周周日(03-08)',
+            teacher: '',
+            location: '',
+            weekday: 7,
+            sections: [3, 4],
+            weeks: [2],
+          },
+        ]),
+        selectedTermId: '2025-2026-2',
+        cachedAt: Date.now(),
+      })
+    );
+
+    const authStore = useAuthStore();
+    authStore.accounts = [
+      makeAccount('hnit:stu1', '我', '20230001'),
+      makeAccount('usc:stu2', 'TA', '20230002'),
+    ];
+    authStore.activeAccountId = 'hnit:stu1';
+
+    const coupleStore = useCoupleSpaceStore();
+    coupleStore.bind('hnit:stu1', 'usc:stu2');
+
+    const scheduleStore = useScheduleStore();
+    vi.spyOn(scheduleStore, 'refreshPartner').mockResolvedValue();
+    vi.spyOn(scheduleStore, 'refresh').mockResolvedValue();
+    scheduleStore.loadForAccount();
+
+    scheduleStore.setWeek(1);
+    expect(scheduleStore.weekCourses.map((c) => c.name)).toEqual([
+      '主账号周一',
+      '伴侣第一周周一(03-02)',
+      '伴侣第二周周日(03-08)',
+    ]);
+
+    scheduleStore.setDate('2026-03-08');
+    expect(scheduleStore.dayCourses.map((c) => c.name)).toEqual(['伴侣第二周周日(03-08)']);
+    expect(scheduleStore.hasCourseOnDate('2026-03-08')).toBe(true);
+
+    scheduleStore.setDate('2026-03-01');
+    expect(scheduleStore.dayCourses.map((c) => c.name)).toEqual(['伴侣第一周周日(03-01)']);
+    expect(scheduleStore.hasCourseOnDate('2026-03-01')).toBe(true);
+
+    await nextTick();
+    const snapshot = readAccountSection<ScheduleBootSnapshot | null>('hnit:stu1', 'bootSnapshot', null);
+    expect(snapshot?.courses.find((c) => c.n === '伴侣第二周周日(03-08)')?.w).toEqual([1]);
+    expect(snapshot?.courses.find((c) => c.n === '伴侣第一周周日(03-01)')?.w).toEqual([]);
+    expect(snapshot?.courses.find((c) => c.n === '伴侣第一周周一(03-02)')?.w).toEqual([1]);
+  });
+
+  it('aligns Sunday courses by calendar date when primary is Sunday-first and partner is Monday-first', () => {
+    const sundayTerm: TermConfig = {
+      ...makeTerm('2025-2026-2', '2026-03-01'),
+      weekStartDay: 7,
+    };
+    const mondayTerm = makeTerm('2025-2026-2', '2026-03-02');
+
+    seedScheduleCache(
+      'usc:stu1',
+      JSON.stringify({
+        data: makeSchedule(sundayTerm, []),
+        selectedTermId: '2025-2026-2',
+        cachedAt: Date.now(),
+      })
+    );
+    seedScheduleCache(
+      'hnit:stu2',
+      JSON.stringify({
+        data: makeSchedule(mondayTerm, [
+          {
+            id: 's_sun_w1',
+            termId: '2025-2026-2',
+            name: '周一制第一周周日(03-08)',
+            teacher: '',
+            location: '',
+            weekday: 7,
+            sections: [1, 2],
+            weeks: [1],
+          },
+        ]),
+        selectedTermId: '2025-2026-2',
+        cachedAt: Date.now(),
+      })
+    );
+
+    const authStore = useAuthStore();
+    authStore.accounts = [
+      makeAccount('usc:stu1', '我', '20230001'),
+      makeAccount('hnit:stu2', 'TA', '20230002'),
+    ];
+    authStore.activeAccountId = 'usc:stu1';
+
+    const coupleStore = useCoupleSpaceStore();
+    coupleStore.bind('usc:stu1', 'hnit:stu2');
+
+    const scheduleStore = useScheduleStore();
+    vi.spyOn(scheduleStore, 'refreshPartner').mockResolvedValue();
+    vi.spyOn(scheduleStore, 'refresh').mockResolvedValue();
+    scheduleStore.loadForAccount();
+
+    scheduleStore.setWeek(1);
+    expect(scheduleStore.weekCourses.map((c) => c.name)).toEqual([]);
+
+    scheduleStore.setWeek(2);
+    expect(scheduleStore.weekCourses.map((c) => c.name)).toEqual(['周一制第一周周日(03-08)']);
+  });
+
+  it('deduplicates shared Sunday courses by actual calendar date across Sunday-first and Monday-first schedules', () => {
+    const merged = mergeCoupleDisplayCourses(
+      [
+        {
+          id: 'p_sun_w1',
+          termId: 't1',
+          name: '周末研讨',
+          teacher: '张老师',
+          location: 'A101',
+          weekday: 7,
+          sections: [1, 2],
+          weeks: [1], // Monday-first W1 Sunday = 03-08
+          tone: 'blue',
+          ownerRole: 'primary',
+        },
+      ],
+      [
+        {
+          id: 's_sun_w1_mismatch',
+          termId: 't1',
+          name: '周末研讨',
+          teacher: '张老师',
+          location: 'A101',
+          weekday: 7,
+          sections: [1, 2],
+          weeks: [1], // Sunday-first W1 Sunday = 03-01 -> must NOT match
+          tone: 'couple',
+          ownerRole: 'secondary',
+        },
+        {
+          id: 's_sun_w2_match',
+          termId: 't1',
+          name: '周末研讨',
+          teacher: '张老师',
+          location: 'A101',
+          weekday: 7,
+          sections: [1, 2],
+          weeks: [2], // Sunday-first W2 Sunday = 03-08 -> matches primary W1 Sunday
+          tone: 'couple',
+          ownerRole: 'secondary',
+        },
+      ],
+      0,
+      false,
+      true
+    );
+
+    expect(merged.primary).toHaveLength(1);
+    expect(merged.primary[0].isSharedWithPartner).toBe(true);
+    expect(merged.partner.map((c) => c.id)).toEqual(['s_sun_w1_mismatch']);
   });
 });

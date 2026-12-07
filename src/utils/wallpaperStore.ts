@@ -1,6 +1,6 @@
 import {
-  GUEST_SCOPE,
   listStoredAccountIds,
+  listStoredWallpaperIds,
   measureUtf8Bytes,
   normalizeAccountScope,
   readAccountSection,
@@ -117,17 +117,18 @@ export async function saveWallpaperDataUrl(dataUrl: string, scope?: string): Pro
   return writeAccountSection(scope, 'wallpaper', dataUrl);
 }
 
-/** Load stored custom wallpaper Data URL from the target account's local chunk. */
-export async function loadWallpaperDataUrl(scope?: string): Promise<string> {
+/** Synchronously load stored custom wallpaper Data URL for initial paint without flicker. */
+export function loadWallpaperDataUrlSync(scope?: string): string {
   return readAccountSection<string>(scope, 'wallpaper', '');
 }
 
 /** Return total UTF-8 byte length of cached wallpapers belonging to all other accounts. */
 export async function getOtherAccountsWallpaperBytes(activeScope?: string): Promise<number> {
   const normalizedActive = normalizeAccountScope(activeScope);
+  const candidateIds = new Set<string>([...listStoredAccountIds(), ...listStoredWallpaperIds()]);
   let total = 0;
-  for (const id of listStoredAccountIds()) {
-    if (id === normalizedActive || id === GUEST_SCOPE) continue;
+  for (const id of candidateIds) {
+    if (id === normalizedActive) continue;
     const dataUrl = readAccountSection<string>(id, 'wallpaper', '');
     if (dataUrl) {
       total += measureUtf8Bytes(dataUrl);

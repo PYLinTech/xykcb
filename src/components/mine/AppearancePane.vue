@@ -31,6 +31,7 @@ const isDragOver = ref(false);
 const pickingWallpaper = ref(false);
 
 onMounted(() => {
+  settingsStore.ensureWallpaperHydrated();
   if (!isMiniProgramEnv()) {
     void import('@/components/ui/ThemeTransitionOverlay.vue').catch(() => undefined);
   }

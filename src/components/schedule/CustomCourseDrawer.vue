@@ -8,6 +8,7 @@ import { useSwipeReveal } from '@/composables/useSwipeReveal';
 import { useToast } from '@/composables/useToast';
 import {
   formatNumberRanges,
+  getVisibleWeekdays,
   normalizeSortedNumbers,
   type CustomCourseItem,
   type DisplayCourse,
@@ -102,6 +103,18 @@ let suppressClickUntil = 0;
 
 const weekdays = computed(() => tm('schedule.weekdays') as string[]);
 const weekdaysShort = computed(() => tm('schedule.weekdaysShort') as string[]);
+const weekdayOptions = computed(() => {
+  const isEditingPartner =
+    mode.value === 'edit' &&
+    Boolean(editingAccountId.value && editingAccountId.value !== authStore.activeAccountId);
+  const sundayFirst = isEditingPartner
+    ? scheduleStore.partnerIsSundayFirst
+    : scheduleStore.isSundayFirst;
+  return getVisibleWeekdays(true, sundayFirst).map((wd) => ({
+    value: wd,
+    label: weekdaysShort.value[wd - 1] || String(wd),
+  }));
+});
 const isWideLabelLocale = computed(() => locale.value !== 'zh-cn');
 
 const totalWeeks = computed(() => Math.max(1, scheduleStore.totalWeeks));
@@ -673,15 +686,15 @@ onBeforeUnmount(() => {
                     @lostpointercapture="onGridLostPointerCapture"
                   >
                     <button
-                      v-for="(label, idx) in weekdaysShort"
-                      :key="idx"
+                      v-for="opt in weekdayOptions"
+                      :key="opt.value"
                       type="button"
                       class="opt-tile"
-                      :data-grid-val="String(idx + 1)"
-                      :data-active="weekday === idx + 1"
-                      @click="handleKeyboardOptionClick('weekday', String(idx + 1), $event)"
+                      :data-grid-val="String(opt.value)"
+                      :data-active="weekday === opt.value"
+                      @click="handleKeyboardOptionClick('weekday', String(opt.value), $event)"
                     >
-                      {{ label }}
+                      {{ opt.label }}
                     </button>
                   </div>
                 </div>

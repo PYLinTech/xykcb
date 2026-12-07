@@ -151,7 +151,14 @@ const termCourseSlotKeys = computed<Set<string>>(() => {
 
 const hasTermCourses = computed(() => termCourseSlotKeys.value.size > 0);
 
-const isSundayFirstSchool = computed(() => authStore.school === 'usc');
+const weekStartDay = computed<1 | 7>(() => {
+  const raw =
+    meta.value?.weekStartDay ??
+    calendarTermConfig.value?.weekStartDay ??
+    authStore.currentSchool?.weekStartDay;
+  return raw === 7 ? 7 : 1;
+});
+const isSundayFirstSchool = computed(() => weekStartDay.value === 7);
 
 const minSelectableDate = computed<string>(() => {
   const start = meta.value?.startDate || '';
@@ -815,6 +822,7 @@ onBeforeUnmount(() => {
       :model-value="dateStr"
       :has-course-on-date="hasTermCourses ? hasCourseOnDate : undefined"
       :week-number-for-date="hasTermCalendar ? weekNumberForDate : undefined"
+      :week-start-day="weekStartDay"
       :min-date="minSelectableDate"
       :max-date="meta?.endDate || ''"
       :aria-label="t('features.classrooms.date')"

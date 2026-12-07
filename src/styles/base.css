@@ -569,15 +569,9 @@ button:disabled {
   animation: ui-fade-in 0.34s var(--ease-out) both;
 }
 
-html.boot-handoff .view-panel,
-html.boot-handoff .schedule-toolbar,
-html.boot-handoff .schedule-inspector,
-html.boot-handoff .schedule-grid-wrap,
-html.boot-handoff .week-bottom-bar,
-html.boot-handoff .day-view-wrap,
-html.boot-handoff .semester-view-wrap {
-  animation-duration: 0.01ms !important;
-  animation-delay: 0s !important;
+html.boot-handoff #view-schedule,
+html.boot-handoff #view-schedule .ui-fade-in {
+  animation: none !important;
 }
 
 @keyframes spin-360 {

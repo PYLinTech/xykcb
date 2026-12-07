@@ -12,6 +12,7 @@ import {
 import {
   COMMON_STORAGE_KEY,
   getAccountStorageKey,
+  getWallpaperStorageKey,
   GUEST_SCOPE,
   measureAccountBuckets,
   readAccountSection,
@@ -922,7 +923,7 @@ describe('multi-account isolation & concurrency safety', () => {
     expect(authStore.accounts.find((a) => a.id === 'hnit:1001')?.sessionToken).toBe('tok_1001');
   });
 
-  it('stores per-account data including wallpaper inside isolated xykcb:account chunks', async () => {
+  it('stores per-account data in isolated xykcb:account chunks and dedicated xykcb:wallpaper keys', async () => {
     vi.spyOn(endpoints, 'getSchools').mockResolvedValue({ schools: [] });
     vi.spyOn(endpoints, 'login')
       .mockResolvedValueOnce({
@@ -977,6 +978,7 @@ describe('multi-account isolation & concurrency safety', () => {
         COMMON_STORAGE_KEY,
         getAccountStorageKey('hnit:3001'),
         getAccountStorageKey('usc:3002'),
+        getWallpaperStorageKey('hnit:3001'),
       ].sort()
     );
 

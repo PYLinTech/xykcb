@@ -618,4 +618,87 @@ describe('aiImportCodec', () => {
       }
     }
   });
+
+  it('supports optional weekStartDay=7 (Sunday-first) and validates startDate accordingly', () => {
+    const validSunday = parseAiImportJson(
+      JSON.stringify({
+        schema: AI_IMPORT_SCHEMA,
+        account: { name: '周日首日测试' },
+        terms: [
+          {
+            termId: '2026-2027-1',
+            name: '2026-2027学年第一学期',
+            weekStartDay: 7,
+            startDate: '2026-09-06', // Sunday
+            totalWeeks: 20,
+            timeSlots: [{ section: 1, start: '08:00', end: '08:45' }],
+            courses: [
+              {
+                name: '大学物理实验',
+                weekday: 7,
+                sections: [1],
+                weeks: [1, 2],
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(validSunday.ok).toBe(true);
+    if (validSunday.ok) {
+      expect(validSunday.data.terms[0]!.weekStartDay).toBe(7);
+      expect(validSunday.data.terms[0]!.startDate).toBe('2026-09-06');
+    }
+
+    // weekStartDay=7 with Monday startDate fails with Sunday guidance
+    const wrongDate = parseAiImportJson(
+      JSON.stringify({
+        schema: AI_IMPORT_SCHEMA,
+        account: { name: 'SundayTest' },
+        terms: [
+          {
+            termId: '2026-2027-1',
+            name: 'Fall',
+            weekStartDay: 7,
+            startDate: '2026-09-07', // Monday
+            totalWeeks: 20,
+            timeSlots: [{ section: 1, start: '08:00', end: '08:45' }],
+            courses: [],
+          },
+        ],
+      }),
+      'en'
+    );
+    expect(wrongDate.ok).toBe(false);
+    if (!wrongDate.ok) {
+      const msg = wrongDate.errors.join('\n');
+      expect(msg).toContain('Monday, not Sunday');
+      expect(msg).toContain('2026-09-06');
+      expect(msg).toContain('2026-09-13');
+    }
+
+    // Invalid weekStartDay rejected
+    const badWsd = parseAiImportJson(
+      JSON.stringify({
+        schema: AI_IMPORT_SCHEMA,
+        account: { name: 'BadWsd' },
+        terms: [
+          {
+            termId: 't1',
+            name: 'Fall',
+            weekStartDay: 3,
+            startDate: '2026-09-07',
+            totalWeeks: 20,
+            timeSlots: [{ section: 1, start: '08:00', end: '08:45' }],
+            courses: [],
+          },
+        ],
+      }),
+      'zh-cn'
+    );
+    expect(badWsd.ok).toBe(false);
+    if (!badWsd.ok) {
+      expect(badWsd.errors.join('\n')).toContain('weekStartDay');
+    }
+  });
 });

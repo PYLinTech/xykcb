@@ -666,6 +666,7 @@
           gap: 6px;
         }
         .boot-week-bound { font-size: 11px; }
+        .boot-body.is-list-view { padding-bottom: calc(74px + var(--safe-bottom)); }
       }
       @media (prefers-reduced-motion: reduce) {
         #boot-shell-root { transition: none; }
@@ -691,42 +692,42 @@
         var BOOT_I18N = {
           'zh-cn': {
             viewDay: '日视图', viewSem: '学期视图', viewWeek: '周视图',
-            selectTerm: '选择学期', allWeeks: '全部周次', week: function (n) { return '第' + n + '周'; },
+            selectTerm: '选择学期', week: function (n) { return '第' + n + '周'; },
             days: ['周一','周二','周三','周四','周五','周六','周日'],
             loading: '正在加载课表…', noToday: '当天没有安排课程', noTerm: '本学期暂无已排课程',
             sec: '节次', secRange: function (s) { return s + ' 节'; }, detail: '课程详情'
           },
           en: {
             viewDay: 'Day', viewSem: 'Term', viewWeek: 'Week',
-            selectTerm: 'Select Term', allWeeks: 'All Weeks', week: function (n) { return 'Week ' + n; },
+            selectTerm: 'Select Term', week: function (n) { return 'Week ' + n; },
             days: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
             loading: 'Loading schedule…', noToday: 'No classes scheduled today', noTerm: 'No scheduled classes this term',
             sec: 'Period', secRange: function (s) { return 'Per. ' + s; }, detail: 'Course Details'
           },
           fr: {
             viewDay: 'Jour', viewSem: 'Semestre', viewWeek: 'Semaine',
-            selectTerm: 'Choisir le semestre', allWeeks: 'Toutes les semaines', week: function (n) { return 'Semaine ' + n; },
+            selectTerm: 'Choisir le semestre', week: function (n) { return 'Semaine ' + n; },
             days: ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'],
             loading: 'Chargement de l\'emploi du temps…', noToday: 'Aucun cours prévu aujourd\'hui', noTerm: 'Aucun cours planifié ce semestre',
             sec: 'Créneau', secRange: function (s) { return 'Cr. ' + s; }, detail: 'Détails du cours'
           },
           ru: {
             viewDay: 'День', viewSem: 'Семестр', viewWeek: 'Неделя',
-            selectTerm: 'Выбор семестра', allWeeks: 'Все недели', week: function (n) { return n + '-я неделя'; },
+            selectTerm: 'Выбор семестра', week: function (n) { return n + '-я неделя'; },
             days: ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],
             loading: 'Загрузка расписания…', noToday: 'На этот день занятий нет', noTerm: 'В этом семестре занятий нет',
             sec: 'Занятие', secRange: function (s) { return 'Зан. ' + s; }, detail: 'О дисциплине'
           },
           es: {
             viewDay: 'Día', viewSem: 'Periodo', viewWeek: 'Semana',
-            selectTerm: 'Seleccionar periodo', allWeeks: 'Todas las semanas', week: function (n) { return 'Semana ' + n; },
+            selectTerm: 'Seleccionar periodo', week: function (n) { return 'Semana ' + n; },
             days: ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'],
             loading: 'Cargando horario…', noToday: 'No tienes clases hoy', noTerm: 'No hay clases programadas en este periodo',
             sec: 'Hora', secRange: function (s) { return 'H. ' + s; }, detail: 'Detalle de clase'
           },
           ar: {
             viewDay: 'يومي', viewSem: 'فصلي', viewWeek: 'أسبوعي',
-            selectTerm: 'اختر الفصل', allWeeks: 'كل الأسابيع', week: function (n) { return 'الأسبوع ' + n; },
+            selectTerm: 'اختر الفصل', week: function (n) { return 'الأسبوع ' + n; },
             days: ['إثنين','ثلاثاء','أربعاء','خميس','جمعة','سبت','أحد'],
             loading: 'جارٍ تحميل الجدول…', noToday: 'لا توجد محاضرات مجدولة اليوم', noTerm: 'لا توجد محاضرات مجدولة هذا الفصل',
             sec: 'الحصة', secRange: function (s) { return 'ح ' + s; }, detail: 'تفاصيل المقرر'
@@ -856,6 +857,7 @@
             termId: termId,
             termName: termName,
             startDate: termCfg.startDate || '',
+            weekStartDay: termCfg.weekStartDay === 7 ? 7 : undefined,
             totalWeeks: Math.max(1, Number(termCfg.totalWeeks) || 20),
             view: view,
             selectedWeek: 1,
@@ -881,18 +883,25 @@
           var totalWeeks = snap ? Math.max(1, Number(snap.totalWeeks) || 20) : 20;
           var startDt = snap ? parseDt(snap.startDate) : null;
           var curWeek = 0;
+          var sundayFirst = Boolean(snap && snap.weekStartDay === 7);
+          var weekOrigin = null;
           if (startDt) {
+            var startDow = startDt.getDay();
+            var originOffset = sundayFirst ? -startDow : (startDow === 0 ? -6 : 1 - startDow);
+            weekOrigin = new Date(
+              startDt.getFullYear(),
+              startDt.getMonth(),
+              startDt.getDate() + originOffset
+            );
             var utcToday = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-            var utcStart = Date.UTC(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
-            var diffDays = Math.floor((utcToday - utcStart) / 86400000);
+            var utcOrigin = Date.UTC(weekOrigin.getFullYear(), weekOrigin.getMonth(), weekOrigin.getDate());
+            var diffDays = Math.floor((utcToday - utcOrigin) / 86400000);
             if (diffDays >= 0) {
               var w = Math.floor(diffDays / 7) + 1;
               if (w >= 1 && w <= totalWeeks) curWeek = w;
             }
           }
-          var displayWeek = snap && snap.selectedWeek === 'all'
-            ? 'all'
-            : (curWeek || (snap && Number(snap.selectedWeek)) || 1);
+          var displayWeek = curWeek || (snap && typeof snap.selectedWeek === 'number' && snap.selectedWeek > 0 ? snap.selectedWeek : 1);
 
           var viewMode = snap ? snap.view : 'weekView';
           var viewTxt = viewMode === 'dayView'
@@ -909,8 +918,7 @@
           addPill(snap && snap.termName ? snap.termName : bi.selectTerm);
           addPill(viewTxt);
           if (viewMode === 'weekView') {
-            var wkTxt = displayWeek === 'all' ? bi.allWeeks : bi.week(displayWeek);
-            addPill(wkTxt);
+            addPill(bi.week(displayWeek));
           }
           main.appendChild(bar);
 
@@ -918,7 +926,7 @@
           divWrap.appendChild(el('div', 'boot-progress'));
           main.appendChild(divWrap);
 
-          var body = el('div', 'boot-body');
+          var body = el('div', 'boot-body' + (viewMode === 'dayView' || viewMode === 'semesterView' ? ' is-list-view' : ''));
           var weekdayNames = bi.days;
 
           if (!snap) {
@@ -963,7 +971,14 @@
               }
             }
           } else {
-            var cols = snap.showWeekend ? 7 : 5;
+            var visibleWeekdays = !snap.showWeekend
+              ? [1, 2, 3, 4, 5]
+              : (sundayFirst ? [7, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7]);
+            var cols = visibleWeekdays.length;
+            var weekdayToCol = {};
+            for (var vIdx = 0; vIdx < visibleWeekdays.length; vIdx++) {
+              weekdayToCol[visibleWeekdays[vIdx]] = vIdx + 1;
+            }
             var rows = snap.rows && snap.rows.length ? snap.rows : [];
             if (!rows.length) {
               for (var rIdx = 1; rIdx <= (snap.largeSection ? 5 : 10); rIdx++) {
@@ -977,16 +992,22 @@
 
             var daysRow = el('div', 'boot-days');
             daysRow.appendChild(el('div', 'boot-gutter-h', bi.sec));
-            var dateWeek = typeof displayWeek === 'number' ? displayWeek : (curWeek || 1);
+            var dateWeek = displayWeek;
             for (var dIdx = 0; dIdx < cols; dIdx++) {
+              var colWd = visibleWeekdays[dIdx];
               var dCell = el('div', 'boot-day-h');
               var dDate = '';
-              if (startDt) {
-                var cellDt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + (dateWeek - 1) * 7 + dIdx);
+              if (weekOrigin) {
+                var dayOffset = sundayFirst ? (colWd === 7 ? 0 : colWd) : (colWd - 1);
+                var cellDt = new Date(
+                  weekOrigin.getFullYear(),
+                  weekOrigin.getMonth(),
+                  weekOrigin.getDate() + (dateWeek - 1) * 7 + dayOffset
+                );
                 dDate = (cellDt.getMonth() + 1) + '.' + cellDt.getDate();
                 if (fmtYmd(cellDt) === todayYmd) dCell.className += ' today';
               }
-              dCell.appendChild(el('span', 'boot-day-n', weekdayNames[dIdx]));
+              dCell.appendChild(el('span', 'boot-day-n', weekdayNames[colWd - 1]));
               if (dDate) dCell.appendChild(el('span', 'boot-day-d', dDate));
               daysRow.appendChild(dCell);
             }
@@ -1019,8 +1040,9 @@
             var buckets = {};
             for (var ci = 0; ci < snap.courses.length; ci++) {
               var course = snap.courses[ci];
-              if (course.d < 1 || course.d > cols) continue;
-              if (displayWeek !== 'all' && (!Array.isArray(course.w) || course.w.indexOf(displayWeek) === -1)) continue;
+              var colPos = weekdayToCol[course.d];
+              if (!colPos) continue;
+              if (!Array.isArray(course.w) || course.w.indexOf(displayWeek) === -1) continue;
               var minR = 999;
               var maxR = 0;
               if (Array.isArray(course.s)) {
@@ -1033,9 +1055,9 @@
                 }
               }
               if (maxR < 1 || minR > rows.length) continue;
-              var bKey = course.d + ':' + minR + ':' + maxR;
+              var bKey = colPos + ':' + minR + ':' + maxR;
               if (!buckets[bKey]) {
-                buckets[bKey] = { day: course.d, start: minR, span: maxR - minR + 1, course: course, count: 1 };
+                buckets[bKey] = { colPos: colPos, start: minR, span: maxR - minR + 1, course: course, count: 1 };
               } else {
                 buckets[bKey].count += 1;
               }
@@ -1046,7 +1068,7 @@
               var blk = buckets[bk];
               var cardCls = 'boot-card tone-' + (blk.course.c || 'emerald') + (showLines ? ' with-lines' : '');
               var crd = el('div', cardCls);
-              crd.style.gridColumn = String(blk.day + 1);
+              crd.style.gridColumn = String(blk.colPos + 1);
               crd.style.gridRow = blk.start + ' / span ' + blk.span;
               if (blk.count > 1) {
                 var ov = el('span', 'boot-ov' + (blk.count >= 10 ? ' is-two-digit' : ''));

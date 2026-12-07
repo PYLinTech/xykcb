@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { SliderStop } from '@/components/liquid-glass/LiquidGlassSlider.vue';
+import LiquidGlassSlider, { type SliderStop } from '@/components/liquid-glass/LiquidGlassSlider.vue';
 import { useEscapeClose } from '@/composables/useEscapeClose';
 import {
+  getVisibleWeekdays,
   placeWeekGridBlocks,
   type DisplayCourse,
   type PlacedWeekBlock,
@@ -11,9 +12,6 @@ import {
 import { useScheduleStore } from '@/stores/schedule';
 import { useSettingsStore } from '@/stores/settings';
 
-const LiquidGlassSlider = defineAsyncComponent(
-  () => import('@/components/liquid-glass/LiquidGlassSlider.vue')
-);
 const ScheduleWatermark = defineAsyncComponent(() => import('./ScheduleWatermark.vue'));
 
 const props = defineProps<{
@@ -35,7 +33,10 @@ const gridCellsRef = ref<HTMLElement | null>(null);
 const armedSlotKey = ref<string | null>(null);
 
 const weekdays = computed(() => tm('schedule.weekdays') as string[]);
-const visibleDayCount = computed(() => (settingsStore.showWeekend ? 7 : 5));
+const visibleWeekdays = computed(() =>
+  getVisibleWeekdays(settingsStore.showWeekend, scheduleStore.isSundayFirst)
+);
+const visibleDayCount = computed(() => visibleWeekdays.value.length);
 
 const useLargeSection = computed(
   () => settingsStore.largeSection && scheduleStore.largeSectionInfo.groups.length > 0
@@ -70,13 +71,12 @@ const rows = computed<RowItem[]>(() => {
 
 const dayColumns = computed(() => {
   const dates = scheduleStore.weekDates;
-  return Array.from({ length: visibleDayCount.value }, (_, i) => {
-    const weekday = i + 1;
+  return visibleWeekdays.value.map((weekday) => {
     const dateEntry = dates?.[weekday];
     const isToday = Boolean(dateEntry && dateEntry.dateStr === scheduleStore.todayStr);
     return {
       weekday,
-      name: weekdays.value[i] || String(weekday),
+      name: weekdays.value[weekday - 1] || String(weekday),
       dateLabel: dateEntry?.label || '',
       isToday,
     };
@@ -115,6 +115,7 @@ const placedBlocks = computed<PlacedWeekBlock[]>(
     placeWeekGridBlocks({
       courses: scheduleStore.weekCourses,
       visibleDayCount: visibleDayCount.value,
+      sundayFirst: scheduleStore.isSundayFirst,
       useLargeSection: useLargeSection.value,
       largeSectionInfo: scheduleStore.largeSectionInfo,
       timeSlots: scheduleStore.timeSlots,
@@ -185,11 +186,12 @@ const bgCells = computed<BgCell[]>(() => {
     for (let c = 0; c < visibleDayCount.value; c++) {
       const row = r + 1;
       const col = c + 1;
+      const weekday = visibleWeekdays.value[c] ?? col;
       cells.push({
         key: `${row}-${col}`,
         row,
         col,
-        weekday: col,
+        weekday,
         sections: rows.value[r].sections,
       });
     }

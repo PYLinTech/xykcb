@@ -1,4 +1,4 @@
-import type { TermConfig, TimeSlot } from '@/api/types';
+import type { TermConfig, TimeSlot, WeekStartDay } from '@/api/types';
 import {
   buildDefaultMergeableSections,
   isValidTimeHHMM,
@@ -7,7 +7,7 @@ import {
 import {
   detectCurrentTermAndWeek,
   formatDateOnly,
-  getFirstWeekMonday,
+  getFirstWeekStart,
   normalizeSortedNumbers,
 } from '@/domain/scheduleEngine';
 
@@ -361,6 +361,19 @@ export function parseAiImportJson(rawText: string, locale?: string): AiImportPar
     }
     usedTermIds.add(termId);
 
+    let weekStartDay: WeekStartDay = 1;
+    if (rawTerm.weekStartDay !== undefined && rawTerm.weekStartDay !== null) {
+      if (rawTerm.weekStartDay === 1 || rawTerm.weekStartDay === 7) {
+        weekStartDay = rawTerm.weekStartDay;
+      } else {
+        errors.push(
+          lang === 'en'
+            ? `${termLabel} weekStartDay (${JSON.stringify(rawTerm.weekStartDay)}) must be 1 (Monday) or 7 (Sunday)`
+            : `${termLabel} 的 weekStartDay (${JSON.stringify(rawTerm.weekStartDay)}) 必须是 1（周一）或 7（周日）`
+        );
+      }
+    }
+
     const startDateRaw = normalizeDateYYYYMMDD(rawTerm.startDate);
     let validStartDate = '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(startDateRaw)) {
@@ -371,30 +384,36 @@ export function parseAiImportJson(rawText: string, locale?: string): AiImportPar
       );
     } else {
       const parsedDate = parseLocalDate(startDateRaw);
+      const expectedJsDay = weekStartDay === 7 ? 0 : 1;
       if (!parsedDate) {
         errors.push(
           lang === 'en'
             ? `${termLabel} startDate ("${startDateRaw}") is not a valid calendar date`
             : `${termLabel} 的 startDate ("${startDateRaw}") 不是有效的日历日期`
         );
-      } else if (parsedDate.getDay() !== 1) {
-        const prevMonday = getFirstWeekMonday(parsedDate);
-        const nextMonday = new Date(
-          prevMonday.getFullYear(),
-          prevMonday.getMonth(),
-          prevMonday.getDate() + 7
+      } else if (parsedDate.getDay() !== expectedJsDay) {
+        const prevStart = getFirstWeekStart(parsedDate, weekStartDay === 7);
+        const nextStart = new Date(
+          prevStart.getFullYear(),
+          prevStart.getMonth(),
+          prevStart.getDate() + 7
         );
-        const prevStr = formatDateOnly(prevMonday);
-        const nextStr = formatDateOnly(nextMonday);
+        const prevStr = formatDateOnly(prevStart);
+        const nextStr = formatDateOnly(nextStart);
         if (lang === 'en') {
-          const weekdayName = WEEKDAY_NAMES_EN[parsedDate.getDay()] ?? 'not Monday';
+          const weekdayName =
+            WEEKDAY_NAMES_EN[parsedDate.getDay()] ??
+            (weekStartDay === 7 ? 'not Sunday' : 'not Monday');
+          const expectedLabel = weekStartDay === 7 ? 'Sunday' : 'Monday';
           errors.push(
-            `${termLabel} startDate ("${startDateRaw}") is ${weekdayName}, not Monday (Monday of that week is ${prevStr}; next Monday is ${nextStr}—verify the calendar and set Week 1 Monday)`
+            `${termLabel} startDate ("${startDateRaw}") is ${weekdayName}, not ${expectedLabel} (${expectedLabel} of that week is ${prevStr}; next ${expectedLabel} is ${nextStr}—verify the calendar and set Week 1 ${expectedLabel})`
           );
         } else {
-          const weekdayName = WEEKDAY_NAMES_ZH[parsedDate.getDay()] ?? '非周一';
+          const weekdayName =
+            WEEKDAY_NAMES_ZH[parsedDate.getDay()] ?? (weekStartDay === 7 ? '非周日' : '非周一');
+          const expectedLabel = weekStartDay === 7 ? '星期日' : '星期一';
           errors.push(
-            `${termLabel} 的 startDate ("${startDateRaw}") 是${weekdayName}而非星期一（该周周一为 ${prevStr}，下周一为 ${nextStr}，请核对校历后填写第 1 周星期一）`
+            `${termLabel} 的 startDate ("${startDateRaw}") 是${weekdayName}而非${expectedLabel}（该周${expectedLabel}为 ${prevStr}，下${expectedLabel}为 ${nextStr}，请核对校历后填写第 1 周${expectedLabel}）`
           );
         }
       } else {
@@ -728,6 +747,7 @@ export function parseAiImportJson(rawText: string, locale?: string): AiImportPar
         termId,
         name: termName,
         startDate: validStartDate,
+        ...(weekStartDay === 7 ? { weekStartDay: 7 as const } : {}),
         totalWeeks,
         timeSlots: validSlots,
         mergeableSections,

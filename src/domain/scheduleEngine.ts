@@ -161,22 +161,65 @@ function diffCalendarDays(target: Date, base: Date): number {
   return Math.round((targetUtc - baseUtc) / DAY_MS);
 }
 
-export function getFirstWeekMonday(startDate: Date): Date {
+export function isSundayFirstWeek(weekStartDay?: number | null): boolean {
+  return weekStartDay === 7;
+}
+
+export function getVisibleWeekdays(showWeekend: boolean, sundayFirst = false): number[] {
+  if (!showWeekend) return [1, 2, 3, 4, 5];
+  return sundayFirst ? [7, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7];
+}
+
+export function getFirstWeekStart(startDate: Date, sundayFirst = false): Date {
   const dayOfWeek = startDate.getDay();
-  const offsetToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  return new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + offsetToMonday);
+  const offset = sundayFirst ? -dayOfWeek : dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  return new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + offset);
+}
+
+export function getFirstWeekMonday(startDate: Date): Date {
+  return getFirstWeekStart(startDate, false);
+}
+
+function getTermWeekOneMonday(
+  term: TermConfig | null | undefined,
+  startDate: Date,
+  sundayFirstOverride?: boolean
+): Date {
+  const sundayFirst = sundayFirstOverride ?? isSundayFirstWeek(term?.weekStartDay);
+  const origin = getFirstWeekStart(startDate, sundayFirst);
+  if (sundayFirst) {
+    return new Date(origin.getFullYear(), origin.getMonth(), origin.getDate() + 1);
+  }
+  return origin;
 }
 
 export function computeTermWeekDelta(
   primaryTerm: TermConfig | null | undefined,
-  partnerTerm: TermConfig | null | undefined
+  partnerTerm: TermConfig | null | undefined,
+  primarySundayFirst?: boolean,
+  partnerSundayFirst?: boolean
 ): number {
   const primaryStart = parseDateOnly(primaryTerm?.startDate);
   const partnerStart = parseDateOnly(partnerTerm?.startDate);
   if (!primaryStart || !partnerStart) return 0;
   return Math.round(
-    diffCalendarDays(getFirstWeekMonday(primaryStart), getFirstWeekMonday(partnerStart)) / 7
+    diffCalendarDays(
+      getTermWeekOneMonday(primaryTerm, primaryStart, primarySundayFirst),
+      getTermWeekOneMonday(partnerTerm, partnerStart, partnerSundayFirst)
+    ) / 7
   );
+}
+
+export function getPartnerWeekShiftForWeekday(
+  weekday: number,
+  baseWeekDelta: number,
+  primarySundayFirst = false,
+  partnerSundayFirst = false
+): number {
+  if (weekday !== 7 || primarySundayFirst === partnerSundayFirst) {
+    return baseWeekDelta;
+  }
+  return primarySundayFirst ? baseWeekDelta - 1 : baseWeekDelta + 1;
 }
 
 interface TermWeekInfo {
@@ -188,21 +231,19 @@ interface TermWeekInfo {
 export function getTermWeekInfo(
   term: TermConfig | undefined | null,
   dateStr: string,
-  sundayFirst = false
+  sundayFirstOverride?: boolean
 ): TermWeekInfo | null {
   if (!term?.startDate) return null;
   const targetDate = parseDateOnly(dateStr);
   const startDate = parseDateOnly(term.startDate);
   if (!targetDate || !startDate) return null;
 
-  const firstMonday = getFirstWeekMonday(startDate);
-  const mondayDiffDays = diffCalendarDays(targetDate, firstMonday);
-  const weekOrigin = sundayFirst
-    ? new Date(firstMonday.getFullYear(), firstMonday.getMonth(), firstMonday.getDate() - 1)
-    : firstMonday;
-  const weekDiffDays = sundayFirst ? diffCalendarDays(targetDate, weekOrigin) : mondayDiffDays;
-  const week = Math.floor(weekDiffDays / 7) + 1;
-  const dayOfWeek = (((mondayDiffDays % 7) + 7) % 7) + 1;
+  const sundayFirst = sundayFirstOverride ?? isSundayFirstWeek(term.weekStartDay);
+  const weekOrigin = getFirstWeekStart(startDate, sundayFirst);
+  const diffDays = diffCalendarDays(targetDate, weekOrigin);
+  const week = Math.floor(diffDays / 7) + 1;
+  const rawDow = targetDate.getDay();
+  const dayOfWeek = rawDow === 0 ? 7 : rawDow;
   const totalWeeks = Math.max(1, term.totalWeeks || 20);
   return {
     week,
@@ -213,23 +254,26 @@ export function getTermWeekInfo(
 
 export function getWeekDates(
   term: TermConfig | undefined | null,
-  week: number
+  week: number,
+  sundayFirstOverride?: boolean
 ): Record<number, { dateStr: string; label: string; month: number }> | null {
   if (!term?.startDate || week < 1) return null;
   const startDate = parseDateOnly(term.startDate);
   if (!startDate) return null;
-  const firstMonday = getFirstWeekMonday(startDate);
-  const baseYear = firstMonday.getFullYear();
-  const baseMonth = firstMonday.getMonth();
-  const baseDate = firstMonday.getDate();
+  const sundayFirst = sundayFirstOverride ?? isSundayFirstWeek(term.weekStartDay);
+  const weekOrigin = getFirstWeekStart(startDate, sundayFirst);
+  const baseYear = weekOrigin.getFullYear();
+  const baseMonth = weekOrigin.getMonth();
+  const baseDate = weekOrigin.getDate();
   const weekOffset = (week - 1) * 7;
   const result: Record<number, { dateStr: string; label: string; month: number }> = {};
+  const dayOrder = getVisibleWeekdays(true, sundayFirst);
 
-  for (let day = 1; day <= 7; day++) {
-    const dt = new Date(baseYear, baseMonth, baseDate + weekOffset + (day - 1));
+  for (let idx = 0; idx < dayOrder.length; idx++) {
+    const dt = new Date(baseYear, baseMonth, baseDate + weekOffset + idx);
     const month = dt.getMonth() + 1;
     const date = dt.getDate();
-    result[day] = {
+    result[dayOrder[idx]!] = {
       dateStr: formatDateOnly(dt),
       label: `${month}.${date}`,
       month,
@@ -242,12 +286,14 @@ export function detectCurrentTermAndWeek(
   terms: TermConfig[],
   preferredTermId?: string,
   todayDateStr?: string,
-  sundayFirst = false
+  fallbackSundayFirst = false
 ): { termId: string; week: number } {
   if (!terms.length) return { termId: preferredTermId || '', week: 1 };
 
   const todayStr = todayDateStr || formatDateOnly(new Date());
   const candidates = terms.map((term) => {
+    const sundayFirst =
+      term.weekStartDay !== undefined ? isSundayFirstWeek(term.weekStartDay) : fallbackSundayFirst;
     const info = getTermWeekInfo(term, todayStr, sundayFirst);
     const week = info && !info.outOfRange ? info.week : term.currentWeek || 0;
     const startTs = parseDateOnly(term.startDate)?.getTime() ?? 0;
@@ -605,7 +651,9 @@ function getCourseVisualSignature(course: DisplayCourse, weekShift = 0): string 
 export function mergeCoupleDisplayCourses(
   primaryCourses: DisplayCourse[],
   partnerCourses: DisplayCourse[],
-  partnerWeekDelta = 0
+  partnerWeekDelta = 0,
+  primarySundayFirst = false,
+  partnerSundayFirst = false
 ): { primary: DisplayCourse[]; partner: DisplayCourse[] } {
   if (primaryCourses.length === 0 || partnerCourses.length === 0) {
     return { primary: primaryCourses, partner: partnerCourses };
@@ -613,7 +661,13 @@ export function mergeCoupleDisplayCourses(
 
   const partnerBySig = new Map<string, number[]>();
   partnerCourses.forEach((course, idx) => {
-    const sig = getCourseVisualSignature(course, partnerWeekDelta);
+    const weekShift = getPartnerWeekShiftForWeekday(
+      course.weekday,
+      partnerWeekDelta,
+      primarySundayFirst,
+      partnerSundayFirst
+    );
+    const sig = getCourseVisualSignature(course, weekShift);
     const queue = partnerBySig.get(sig);
     if (queue) queue.push(idx);
     else partnerBySig.set(sig, [idx]);
@@ -841,19 +895,22 @@ function compareGridSpans(a: RawGridSpan, b: RawGridSpan): number {
 function placeGridCourses(params: {
   courses: DisplayCourse[];
   visibleDayCount: number;
+  sundayFirst?: boolean;
   useLargeSection: boolean;
   largeSectionInfo: LargeSectionInfo;
   timeSlots: TimeSlot[];
 }): PlacedWeekBlock[] {
-  const { courses, visibleDayCount, useLargeSection, largeSectionInfo, timeSlots } = params;
+  const { courses, visibleDayCount, sundayFirst, useLargeSection, largeSectionInfo, timeSlots } = params;
+  const visibleWeekdays = getVisibleWeekdays(visibleDayCount >= 7, Boolean(sundayFirst));
+  const weekdayToCol = new Map<number, number>(visibleWeekdays.map((wd, idx) => [wd, idx + 2]));
   const byCol = new Map<number, RawGridSpan[]>();
 
   for (const course of courses) {
-    if (course.weekday < 1 || course.weekday > visibleDayCount) continue;
+    const gridColumn = weekdayToCol.get(course.weekday);
+    if (gridColumn === undefined) continue;
 
     const sortedSections = normalizeSortedNumbers(course.sections);
     const firstWeek = normalizeSortedNumbers(course.weeks)[0] ?? Number.MAX_SAFE_INTEGER;
-    const gridColumn = course.weekday + 1;
 
     const pushColSpan = (span: RawGridSpan) => {
       const list = byCol.get(gridColumn);
@@ -1034,6 +1091,7 @@ function subtractRatioIntervals(
 export function placeWeekGridBlocks(params: {
   courses: DisplayCourse[];
   visibleDayCount: number;
+  sundayFirst?: boolean;
   useLargeSection: boolean;
   largeSectionInfo: LargeSectionInfo;
   timeSlots: TimeSlot[];
@@ -1043,6 +1101,7 @@ export function placeWeekGridBlocks(params: {
   const {
     courses,
     visibleDayCount,
+    sundayFirst,
     useLargeSection,
     largeSectionInfo,
     timeSlots,
@@ -1054,6 +1113,7 @@ export function placeWeekGridBlocks(params: {
     return placeGridCourses({
       courses,
       visibleDayCount,
+      sundayFirst,
       useLargeSection,
       largeSectionInfo,
       timeSlots,
@@ -1065,6 +1125,7 @@ export function placeWeekGridBlocks(params: {
     return placeGridCourses({
       courses,
       visibleDayCount,
+      sundayFirst,
       useLargeSection,
       largeSectionInfo,
       timeSlots,
@@ -1098,21 +1159,24 @@ export function placeWeekGridBlocks(params: {
   const primaryBlocks = placeGridCourses({
     courses: primaryCourses,
     visibleDayCount,
+    sundayFirst,
     useLargeSection,
     largeSectionInfo,
     timeSlots,
   });
 
+  const visibleWeekdays = getVisibleWeekdays(visibleDayCount >= 7, Boolean(sundayFirst));
+  const weekdayToCol = new Map<number, number>(visibleWeekdays.map((wd, idx) => [wd, idx + 2]));
   const partnerSlots = partnerTimeSlots && partnerTimeSlots.length > 0 ? partnerTimeSlots : timeSlots;
   const virtualSpansByCol = new Map<number, RawVirtualSpan[]>();
 
   for (const course of partnerCourses) {
-    if (course.weekday < 1 || course.weekday > visibleDayCount) continue;
+    const gridColumn = weekdayToCol.get(course.weekday);
+    if (gridColumn === undefined) continue;
     const sortedSections = normalizeSortedNumbers(course.sections);
     const spans = computeContiguousSpans(sortedSections);
     if (spans.length === 0) continue;
     const firstWeek = normalizeSortedNumbers(course.weeks)[0] ?? Number.MAX_SAFE_INTEGER;
-    const gridColumn = course.weekday + 1;
 
     for (let sIdx = 0; sIdx < spans.length; sIdx++) {
       const sp = spans[sIdx];

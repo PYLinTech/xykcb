@@ -60,12 +60,15 @@ export type SchoolCapability =
   | 'classrooms'
   | (string & {});
 
+export type WeekStartDay = 1 | 7;
+
 export interface SchoolSummary {
   id: string;
   name: Record<string, string>;
   loginType: string;
   requiresCaptcha: boolean;
   capabilities: SchoolCapability[];
+  weekStartDay?: WeekStartDay;
 }
 
 export interface SchoolsResponse {
@@ -134,6 +137,7 @@ export interface TermConfig {
   termId: string;
   name?: string;
   startDate?: string;
+  weekStartDay?: WeekStartDay;
   currentWeek?: number;
   totalWeeks: number;
   timeSlots: TimeSlot[];
@@ -306,6 +310,7 @@ export interface ClassroomMetaResponse {
   campusId?: string;
   startDate?: string;
   endDate?: string;
+  weekStartDay?: WeekStartDay;
   campuses: NamedOption[];
   buildings: NamedOption[];
   timeSlots: TimeSlot[];

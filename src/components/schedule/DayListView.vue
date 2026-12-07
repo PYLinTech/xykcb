@@ -39,7 +39,11 @@ function hasCourseOnDate(dateStr: string): boolean {
 }
 
 function weekNumberForDate(dateStr: string): number | null {
-  const info = getTermWeekInfo(scheduleStore.activeTermConfig, dateStr);
+  const info = getTermWeekInfo(
+    scheduleStore.activeTermConfig,
+    dateStr,
+    scheduleStore.isSundayFirst
+  );
   if (!info || info.outOfRange || info.week < 1) return null;
   return info.week;
 }
@@ -144,6 +148,7 @@ function formatCourseTime(course: DisplayCourse): string {
       :model-value="scheduleStore.selectedDate"
       :has-course-on-date="hasCourseOnDate"
       :week-number-for-date="hasTermCalendar ? weekNumberForDate : undefined"
+      :week-start-day="scheduleStore.weekStartDay"
       :aria-label="t('schedule.selectDate')"
       @update:model-value="scheduleStore.setDate($event)"
       @close="calendarOpen = false"

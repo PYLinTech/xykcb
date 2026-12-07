@@ -30,7 +30,7 @@ import {
 import {
   clearWallpaperDataUrl,
   compressWallpaperFile,
-  loadWallpaperDataUrl,
+  loadWallpaperDataUrlSync,
   saveWallpaperDataUrl,
   type WallpaperErrorCode,
 } from '@/utils/wallpaperStore';
@@ -170,8 +170,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const fontLoading = ref<boolean>(false);
   const fontLoadFailed = ref<boolean>(false);
 
+  let wallpaperHydratedScope = initialSnapshot.wallpaperEnabled ? activeScope.value : '';
   const wallpaperEnabled = ref<boolean>(initialSnapshot.wallpaperEnabled);
-  const wallpaperUrl = ref<string>('');
+  const wallpaperUrl = ref<string>(
+    initialSnapshot.wallpaperEnabled ? loadWallpaperDataUrlSync(activeScope.value) : ''
+  );
   const wallpaperLoading = ref<boolean>(false);
   const wallpaperOpacity = ref<number>(initialSnapshot.wallpaperOpacity);
   const wallpaperBlur = ref<number>(initialSnapshot.wallpaperBlur);
@@ -558,13 +561,11 @@ export const useSettingsStore = defineStore('settings', () => {
     mediaQueryBound = false;
   });
 
-  async function hydrateWallpaper(): Promise<void> {
-    const seq = ++wallpaperSeq;
+  function ensureWallpaperHydrated(): void {
     const scope = activeScope.value;
-    const saved = await loadWallpaperDataUrl(scope);
-    if (seq === wallpaperSeq && scope === activeScope.value) {
-      wallpaperUrl.value = saved;
-    }
+    if (wallpaperHydratedScope === scope) return;
+    wallpaperHydratedScope = scope;
+    wallpaperUrl.value = loadWallpaperDataUrlSync(scope);
   }
 
   function init(): void {
@@ -573,7 +574,6 @@ export const useSettingsStore = defineStore('settings', () => {
     applyDomColor();
     applyDomLanguage();
     void applyFontKey(font.value, { deferNetworkMs: 400 });
-    void hydrateWallpaper();
   }
 
   async function applyFontKey(next: FontKey, opts?: { deferNetworkMs?: number }): Promise<void> {
@@ -594,8 +594,13 @@ export const useSettingsStore = defineStore('settings', () => {
 
     wallpaperSeq += 1;
     wallpaperLoading.value = false;
-    wallpaperUrl.value = '';
-    void hydrateWallpaper();
+    if (wallpaperEnabled.value) {
+      wallpaperHydratedScope = nextScope;
+      wallpaperUrl.value = loadWallpaperDataUrlSync(nextScope);
+    } else {
+      wallpaperHydratedScope = '';
+      wallpaperUrl.value = '';
+    }
 
     cancelActiveTransition();
     applyDomTheme();
@@ -683,6 +688,9 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function setWallpaperEnabled(val: boolean): void {
+    if (val) {
+      ensureWallpaperHydrated();
+    }
     wallpaperEnabled.value = val;
     persistCurrent();
   }
@@ -715,6 +723,7 @@ export const useSettingsStore = defineStore('settings', () => {
       if (seq !== wallpaperSeq || scope !== activeScope.value) {
         return { ok: false, reason: 'SAVE_FAILED' };
       }
+      wallpaperHydratedScope = scope;
       wallpaperUrl.value = dataUrl;
       wallpaperEnabled.value = true;
       persistCurrent();
@@ -730,6 +739,7 @@ export const useSettingsStore = defineStore('settings', () => {
     wallpaperSeq += 1;
     wallpaperLoading.value = false;
     const scope = activeScope.value;
+    wallpaperHydratedScope = scope;
     wallpaperUrl.value = '';
     await clearWallpaperDataUrl(scope);
   }
@@ -790,6 +800,7 @@ export const useSettingsStore = defineStore('settings', () => {
     registerThemeSwitchTask,
     init,
     loadForAccount,
+    ensureWallpaperHydrated,
     setTheme,
     setColor,
     setFont,

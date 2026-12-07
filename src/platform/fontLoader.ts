@@ -38,6 +38,7 @@ const loadedFonts = new Set<FontKey>();
 const inFlightLoads = new Map<FontKey, Promise<boolean>>();
 let latestFontReqSeq = 0;
 let cacheEpoch = 0;
+let cachedFontReadyPromise: Promise<void> | null = null;
 
 export function normalizeFontKey(value?: string | null): FontKey {
   if (value && FONT_MAP.has(value as FontKey)) {
@@ -159,12 +160,17 @@ function waitForNetworkSlot(ms: number): Promise<void> {
   });
 }
 
-async function ensureFontLoaded(fontKey: FontKey, opts?: FontLoadOptions): Promise<boolean> {
+async function ensureFontLoaded(
+  fontKey: FontKey,
+  opts?: FontLoadOptions,
+  onCacheMiss?: () => void
+): Promise<boolean> {
   const existing = inFlightLoads.get(fontKey);
   if (existing) return existing;
 
   const def = FONT_MAP.get(fontKey);
   if (!def?.fileName || typeof FontFace === 'undefined' || typeof fetch === 'undefined') {
+    onCacheMiss?.();
     return false;
   }
 
@@ -175,6 +181,7 @@ async function ensureFontLoaded(fontKey: FontKey, opts?: FontLoadOptions): Promi
       let buffer = await readFontFromCache(def.fileName!);
       let fetchedFromNetwork = false;
       if (!buffer) {
+        onCacheMiss?.();
         if (opts?.deferNetworkMs && opts.deferNetworkMs > 0) {
           await waitForNetworkSlot(opts.deferNetworkMs);
           if (startEpoch !== cacheEpoch) {
@@ -227,6 +234,17 @@ async function ensureFontLoaded(fontKey: FontKey, opts?: FontLoadOptions): Promi
   return task;
 }
 
+export function waitForCachedFontReady(timeoutMs = 100): Promise<void> {
+  const ready = cachedFontReadyPromise;
+  if (!ready || typeof window === 'undefined') {
+    return ready ?? Promise.resolve();
+  }
+  return Promise.race([
+    ready,
+    new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs)),
+  ]);
+}
+
 export async function loadAndApplyFont(
   rawKey: string,
   opts?: FontLoadOptions
@@ -235,15 +253,25 @@ export async function loadAndApplyFont(
   const reqSeq = ++latestFontReqSeq;
   if (fontKey === 'system') {
     applyCssFontStack('system');
+    cachedFontReadyPromise = Promise.resolve();
     return true;
   }
 
-  const ok = await ensureFontLoaded(fontKey, opts);
-  if (reqSeq !== latestFontReqSeq) {
+  let resolveCachedReady!: () => void;
+  cachedFontReadyPromise = new Promise<void>((resolve) => {
+    resolveCachedReady = resolve;
+  });
+
+  try {
+    const ok = await ensureFontLoaded(fontKey, opts, resolveCachedReady);
+    if (reqSeq !== latestFontReqSeq) {
+      return ok;
+    }
+    applyCssFontStack(ok ? fontKey : 'system');
     return ok;
+  } finally {
+    resolveCachedReady();
   }
-  applyCssFontStack(ok ? fontKey : 'system');
-  return ok;
 }
 
 /** Return total byte size of cached custom font binaries in IndexedDB. */
@@ -272,6 +300,7 @@ export async function getFontCacheBytes(): Promise<number> {
 /** Clear all cached font binaries from IndexedDB and unregister loaded FontFaces. */
 export async function clearFontCache(): Promise<void> {
   cacheEpoch += 1;
+  cachedFontReadyPromise = null;
   inFlightLoads.clear();
   if (typeof document !== 'undefined' && typeof document.fonts?.delete === 'function') {
     const customKeys = new Set<string>(

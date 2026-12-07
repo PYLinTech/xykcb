@@ -13,7 +13,14 @@ import { useModalScrim } from '@/composables/useModalScrim';
 import { useToast } from '@/composables/useToast';
 import { ensureLocaleLoaded, i18n, isLocaleLoaded } from '@/i18n';
 import AppShell from '@/layouts/AppShell.vue';
-import { readAccountSection, type ScheduleBootSnapshot } from '@/platform/localDataStore';
+import {
+  GUEST_SCOPE,
+  getWallpaperStorageKey,
+  readAccountSection,
+  type ScheduleBootSnapshot,
+  writeAccountSection,
+} from '@/platform/localDataStore';
+import * as endpoints from '@/api/endpoints';
 import { useAuthStore } from '@/stores/auth';
 import { useScheduleStore } from '@/stores/schedule';
 import { useSettingsStore } from '@/stores/settings';
@@ -745,5 +752,99 @@ describe('boot optimization suite', () => {
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(settingsStore.themeTransition.active).toBe(false);
+  });
+
+  it('keeps boot-handoff scoped to #view-schedule without restarting initial fade-in animations', () => {
+    const baseCss = readFileSync(resolve(process.cwd(), 'src/styles/base.css'), 'utf8');
+    const handoffMatch = baseCss.match(/html\.boot-handoff[\s\S]*?\}/);
+    expect(handoffMatch).not.toBeNull();
+    expect(handoffMatch![0]).toContain('#view-schedule');
+    expect(handoffMatch![0]).toContain('#view-schedule .ui-fade-in');
+    expect(handoffMatch![0]).toContain('animation: none !important;');
+    expect(handoffMatch![0]).not.toContain('0.01ms');
+
+    const mainSource = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(mainSource).toContain("document.documentElement.classList.add('boot-handoff')");
+    expect(mainSource).not.toContain("classList.remove('boot-handoff')");
+    expect(mainSource).toContain("import('@/components/schedule/DayListView.vue')");
+    expect(mainSource).toContain("import('@/components/schedule/SemesterListView.vue')");
+  });
+
+  it('synchronously hydrates enabled wallpaper on startup and skips reading when disabled', () => {
+    const wpUrl = 'data:image/png;base64,SYNCWALLPAPER';
+    writeAccountSection(GUEST_SCOPE, 'settings', { wallpaperEnabled: true });
+    writeAccountSection(GUEST_SCOPE, 'wallpaper', wpUrl);
+
+    setActivePinia(createPinia());
+    const enabledStore = useSettingsStore();
+    expect(enabledStore.wallpaperUrl).toBe(wpUrl);
+    expect(enabledStore.isWallpaperActive).toBe(true);
+
+    // Disabled wallpaper skips reading storage until ensureWallpaperHydrated()
+    writeAccountSection(GUEST_SCOPE, 'settings', { wallpaperEnabled: false });
+    setActivePinia(createPinia());
+    const getSpy = vi.spyOn(Storage.prototype, 'getItem');
+    const disabledStore = useSettingsStore();
+    disabledStore.init();
+    expect(disabledStore.wallpaperUrl).toBe('');
+    expect(getSpy.mock.calls.some(([k]) => k === getWallpaperStorageKey(GUEST_SCOPE))).toBe(false);
+
+    disabledStore.ensureWallpaperHydrated();
+    expect(disabledStore.wallpaperUrl).toBe(wpUrl);
+  });
+
+  it('throttles rapid bootSnapshot writes and avoids replacing scheduleData on identical silent refresh', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T06:00:00Z'));
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+
+    const authStore = useAuthStore();
+    authStore.accounts = [
+      {
+        id: 'hnit:2023040128',
+        school: 'hnit',
+        account: '2023040128',
+        sessionToken: 'tok_test',
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        encryptedCredential: 'xykcb-cred1.testkey.abc',
+        user: null,
+        lastActiveAt: Date.now(),
+      },
+    ];
+    authStore.activeAccountId = 'hnit:2023040128';
+
+    const scheduleStore = useScheduleStore();
+    const initial = makeSampleSchedule();
+    scheduleStore.scheduleData = initial;
+    await nextTick();
+
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem');
+    // Rapidly scrub selectedWeek multiple times within 250ms throttle window
+    scheduleStore.setWeek(2);
+    await nextTick();
+    scheduleStore.setWeek(3);
+    await nextTick();
+    scheduleStore.setWeek(4);
+    await nextTick();
+
+    const immediateWrites = setSpy.mock.calls.filter(([k]) => k === 'xykcb:account:hnit:2023040128').length;
+    expect(immediateWrites).toBeLessThanOrEqual(1);
+
+    await vi.advanceTimersByTimeAsync(260);
+    const snap = readAccountSection<ScheduleBootSnapshot | null>(
+      'hnit:2023040128',
+      'bootSnapshot',
+      null
+    );
+    expect(snap?.selectedWeek).toBe(4);
+
+    // Silent refresh with identical payload preserves scheduleData object reference
+    const prevRef = scheduleStore.scheduleData;
+    const getScheduleSpy = vi.spyOn(endpoints, 'getSchedule').mockResolvedValue(makeSampleSchedule());
+    await scheduleStore.refresh({ scope: 'all' });
+    expect(getScheduleSpy).toHaveBeenCalledTimes(1);
+    expect(scheduleStore.scheduleData).toBe(prevRef);
   });
 });

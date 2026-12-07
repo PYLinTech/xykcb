@@ -4,9 +4,11 @@ import '@/assets/remixicon/remixicon.subset.css';
 import '@/styles/tokens.css';
 import '@/styles/base.css';
 import { installChunkErrorRecovery } from '@/platform/chunkRecovery';
+import { waitForCachedFontReady } from '@/platform/fontLoader';
 import { initHostBridge } from '@/platform/host';
 import { registerServiceWorker } from '@/platform/registerSw';
 import { activateCurrentAccount } from '@/stores/accountSession';
+import { useScheduleStore } from '@/stores/schedule';
 import { useSettingsStore } from '@/stores/settings';
 import App from './App.vue';
 import { ensureLocaleLoaded, i18n, type AppLocale } from './i18n';
@@ -81,21 +83,39 @@ async function bootstrapApp(): Promise<void> {
     skipRemoteSync: router.currentRoute.value.name === 'login',
   });
 
+  if (hadBootShell) {
+    const activeView = useScheduleStore(pinia).viewType;
+    if (activeView === 'dayView' || activeView === 'semesterView') {
+      const preloadActiveView =
+        activeView === 'dayView'
+          ? import('@/components/schedule/DayListView.vue').catch(() => undefined)
+          : import('@/components/schedule/SemesterListView.vue').catch(() => undefined);
+      await Promise.race([
+        preloadActiveView,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+      ]);
+    }
+  }
+
   app.mount('#app');
 
   if (hadBootShell && bootRoot) {
     let cleaned = false;
     let fallbackTimer: number | null = null;
+    const onBootTransitionEnd = (e: TransitionEvent) => {
+      if (e.target !== bootRoot || e.propertyName !== 'opacity') return;
+      finishBootHandoff();
+    };
     const finishBootHandoff = () => {
       if (cleaned) return;
       cleaned = true;
+      bootRoot.removeEventListener('transitionend', onBootTransitionEnd);
       if (fallbackTimer !== null) {
         window.clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
       bootRoot.remove();
       document.getElementById('boot-shell-style')?.remove();
-      document.documentElement.classList.remove('boot-handoff');
     };
 
     const waitTwoFrames = () =>
@@ -109,20 +129,12 @@ async function bootstrapApp(): Promise<void> {
         });
       });
 
-    const fontReady =
-      typeof document !== 'undefined' && document.fonts?.ready
-        ? document.fonts.ready.catch(() => undefined)
-        : Promise.resolve();
-
-    void Promise.all([
-      waitTwoFrames(),
-      Promise.race([fontReady, new Promise<void>((resolve) => window.setTimeout(resolve, 80))]),
-    ]).then(() => {
+    void Promise.all([waitTwoFrames(), waitForCachedFontReady(100)]).then(() => {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
         finishBootHandoff();
         return;
       }
-      bootRoot.addEventListener('transitionend', finishBootHandoff, { once: true });
+      bootRoot.addEventListener('transitionend', onBootTransitionEnd);
       bootRoot.classList.add('is-leaving');
       fallbackTimer = window.setTimeout(finishBootHandoff, 220);
     });

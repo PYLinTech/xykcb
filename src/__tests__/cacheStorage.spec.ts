@@ -4,9 +4,13 @@ import {
   clearFontCache,
   getFontCacheBytes,
   loadAndApplyFont,
+  waitForCachedFontReady,
 } from '@/platform/fontLoader';
 import {
+  COMMON_STORAGE_KEY,
   GUEST_SCOPE,
+  getAccountStorageKey,
+  getWallpaperStorageKey,
   readAccountSection,
   writeAccountSection,
 } from '@/platform/localDataStore';
@@ -278,5 +282,114 @@ describe('cacheStorage, settings reset & font cache consistency', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(await getFontCacheBytes()).toBe(128);
     expect(registeredFaces.size).toBe(1);
+  });
+
+  it('stores wallpaper under dedicated key, migrates legacy embedded wallpaper, and caches JSON parses', () => {
+    const scope = 'hnit:2023040199';
+    const wpUrl = 'data:image/png;base64,STANDALONE';
+
+    writeAccountSection(scope, 'settings', { theme: 'dark' });
+    writeAccountSection(scope, 'wallpaper', wpUrl);
+
+    expect(window.localStorage.getItem(getWallpaperStorageKey(scope))).toBe(wpUrl);
+    const rawAccount = window.localStorage.getItem(getAccountStorageKey(scope))!;
+    expect(rawAccount).not.toContain(wpUrl);
+
+    // Repeated reads hit raw->parsed cache without calling JSON.parse again
+    const parseSpy = vi.spyOn(JSON, 'parse');
+    expect(readAccountSection<{ theme?: string } | null>(scope, 'settings', null)).toEqual({
+      theme: 'dark',
+    });
+    expect(readAccountSection<{ theme?: string } | null>(scope, 'settings', null)).toEqual({
+      theme: 'dark',
+    });
+    expect(parseSpy).not.toHaveBeenCalled();
+
+    // External modification invalidates cache automatically
+    window.localStorage.setItem(
+      getAccountStorageKey(scope),
+      JSON.stringify({ version: 1, settings: { theme: 'light' }, wallpaper: 'data:image/png;base64,LEGACY' })
+    );
+    window.localStorage.removeItem(getWallpaperStorageKey(scope));
+    window.localStorage.setItem(COMMON_STORAGE_KEY, JSON.stringify({ version: 1 }));
+
+    expect(readAccountSection<{ theme?: string } | null>(scope, 'settings', null)).toEqual({
+      theme: 'light',
+    });
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+
+    // Reading legacy wallpaper migrates it to dedicated key and strips legacy chunk
+    expect(readAccountSection(scope, 'wallpaper', '')).toBe('data:image/png;base64,LEGACY');
+    expect(window.localStorage.getItem(getWallpaperStorageKey(scope))).toBe(
+      'data:image/png;base64,LEGACY'
+    );
+    expect(window.localStorage.getItem(getAccountStorageKey(scope))!).not.toContain('LEGACY');
+
+    // Mutating caller or returned nested objects must not poison parsedStorageCache
+    const nestedDraft = { nested: { theme: 'amber', flags: ['a'] } };
+    writeAccountSection(scope, 'settings', nestedDraft);
+    nestedDraft.nested.theme = 'mutated-after-write';
+    nestedDraft.nested.flags.push('b');
+
+    const loaded = readAccountSection<{ nested: { theme: string; flags: string[] } } | null>(
+      scope,
+      'settings',
+      null
+    );
+    expect(loaded).toEqual({ nested: { theme: 'amber', flags: ['a'] } });
+    loaded!.nested.theme = 'mutated-after-read';
+    loaded!.nested.flags.push('c');
+    expect(readAccountSection(scope, 'settings', null)).toEqual({
+      nested: { theme: 'amber', flags: ['a'] },
+    });
+  });
+
+  it('resolves waitForCachedFontReady immediately on cache miss without waiting for delayed network fetch', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>(() => {
+          // Intentionally unresolved network fetch
+        })
+    );
+    class MockFontFace {
+      family: string;
+      status = 'unloaded';
+      constructor(family: string, _source: ArrayBuffer) {
+        this.family = family;
+      }
+      async load() {
+        this.status = 'loaded';
+        return this;
+      }
+    }
+    Object.defineProperty(globalThis, 'indexedDB', {
+      value: createInMemoryIndexedDB(),
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'FontFace', {
+      value: MockFontFace,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'fetch', {
+      value: fetchMock,
+      configurable: true,
+      writable: true,
+    });
+
+    await clearFontCache();
+    void loadAndApplyFont('ChildFunSans', { deferNetworkMs: 400 });
+
+    let ready = false;
+    const gate = waitForCachedFontReady(1000).then(() => {
+      ready = true;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    await gate;
+    expect(ready).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });

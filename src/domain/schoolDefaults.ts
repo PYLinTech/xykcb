@@ -66,6 +66,7 @@ export const DEFAULT_SCHOOLS: SchoolSummary[] = [
     },
     loginType: 'password_captcha',
     requiresCaptcha: true,
+    weekStartDay: 7,
     capabilities: [
       'profile',
       'terms',

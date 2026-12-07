@@ -5,7 +5,7 @@ import { useSettingsStore } from '@/stores/settings';
 import {
   clearWallpaperDataUrl,
   compressWallpaperFile,
-  loadWallpaperDataUrl,
+  loadWallpaperDataUrlSync,
   MAX_UPLOAD_BYTES,
   saveWallpaperDataUrl,
 } from '@/utils/wallpaperStore';
@@ -55,10 +55,10 @@ describe('wallpaperStore & settings wallpaper controls', () => {
   it('persists, loads, and clears wallpaper data URL via fallback storage', async () => {
     const sample = 'data:image/png;base64,iVBORw0KGgo=';
     expect(await saveWallpaperDataUrl(sample, GUEST_SCOPE)).toBe(true);
-    expect(await loadWallpaperDataUrl(GUEST_SCOPE)).toBe(sample);
+    expect(loadWallpaperDataUrlSync(GUEST_SCOPE)).toBe(sample);
 
     await clearWallpaperDataUrl(GUEST_SCOPE);
-    expect(await loadWallpaperDataUrl(GUEST_SCOPE)).toBe('');
+    expect(loadWallpaperDataUrlSync(GUEST_SCOPE)).toBe('');
   });
 
   it('rejects non-image files and oversized files', async () => {

@@ -54,8 +54,9 @@
 2. **全部有课学期（`terms`）与当前学期（`currentTermId`）**：
    - 点开/读取学期切换下拉框，**默认采集全部有课学期**（当前正在进行的学期即使暂时没课也保留一条空课表学期）。
    - 记录教务系统当前默认选中的学期 ID 作为 `currentTermId`。
-3. **每个学期的校历（`startDate`、`totalWeeks`）**：
-   - `startDate`：必须是该学期**第 1 周星期一**的 `YYYY-MM-DD` 日期。
+3. **每个学期的校历（`startDate`、`weekStartDay`、`totalWeeks`）**：
+   - `weekStartDay`（选填）：默认 `1`（或省略，表示**周一开头**）；仅当该校教务课表/校历明确以**周日为每周第一天**时填 `7`。
+   - `startDate`：`weekStartDay` 为 `1`/省略时填**第 1 周星期一**的 `YYYY-MM-DD` 日期；为 `7` 时填**第 1 周星期日**的 `YYYY-MM-DD` 日期。
    - `totalWeeks`：正整数 `>= 1`，且必须 `>=` 该学期所有课程 `weeks` 中的最大周次。
 4. **每个学期的作息时间表（`timeSlots`）**：
    - 从作息时间表、右侧时间栏或学校教务通知中提取每一节的 `section`（从 `1` 开始连续递增 `1, 2, 3, ...`）、`start` 与 `end`（**24 小时制两位补零 `HH:mm`**）。
@@ -70,7 +71,7 @@
 |---|---|
 | **1. 页面嵌套 `iframe` / `frameset`**（如正方、强智、URP、树维） | 主页面往往只有菜单壳，课表真正藏在子 `frame` 中；必须切入内层 `frame` 读取 DOM 或接口，绝不能因为外层页面找不到表格就放弃。 |
 | **2. 默认只显示「本周课表 / 第 1 周」** | 立即查找并切换到「**学期总课表 / 全部周次 / 个人课表**」视图；只有当该校教务系统确实没有总课表视图时，才逐周翻页抓取并按相同课程信息合并 `weeks`。 |
-| **3. 校历写周日报到或周三上课** | 校历写「8 月 31 日（周日）报到」或「9 月 3 日（周三）正式行课」时，`startDate` **必须填第 1 周星期一**（`2025-09-01`）。若找不到校历但周课表表头写了「第 W 周 星期一为日期 D」，精确反推：`startDate = D - (W - 1) × 7 天`。 |
+| **3. 校历写周日报到或周三上课 / 周日开头校历** | 常规周一开头学期（默认 `weekStartDay: 1` 或省略）若写「8 月 31 日（周日）报到」或「9 月 3 日（周三）行课」，`startDate` **填第 1 周星期一**（`2025-09-01`）；若该校课表明确以周日作每周首列，设 `"weekStartDay": 7` 并填**第 1 周星期日**（`2025-08-31`）。若表头仅见「第 W 周 星期一为 D」，周一开头填 `D - (W - 1) × 7` 天。 |
 | **4. 历史老学期找不到开学日期** | 先把其他学期和当前老学期的课全抓完并记下缺口，到「3.4 缺口汇总」一次性让用户补充该老学期的第 1 周周一，或让用户确认跳过该老学期。**严禁自己编日期**。 |
 | **5. 找不到作息 / 夏冬令时 / 只给大节时间** | ① 先查教务系统作息表、课表左侧时间列或校内公开作息；② 若分夏令时/冬令时两套，仅取该学期实际生效的一套；③ 若只有大节起止（如第一大节 `08:00-09:40`）且无课间拆分依据，**直接按实际大节写进 `timeSlots`**（`section: 1`），不要凭空拆小节；④ 彻底找不到时留到 3.4 一次性询问。 |
 | **6. 同格子多课叠放 / 中途换教室 / 换老师** | 同一课表单元格里堆叠多门不同周次的课，或同一门课 `1-8周 在 A教室`、`9-16周 在 B教室`，**必须拆成多条独立对象**，严禁丢掉切换后的教室或只保留「主教室」。 |
@@ -115,7 +116,8 @@
 | `terms` | `array` | **必填** | 学期对象数组，至少 1 个学期 |
 | `terms[].termId` | `string` | 选填 | 推荐 `"2025-2026-2"`；不可与同文件其他学期重复 |
 | `terms[].name` | `string` | **必填** | 学期显示名（如 `"2025-2026学年第一学期"`） |
-| `terms[].startDate` | `string` | **必填** | 该学期第 1 周**星期一**日期，`YYYY-MM-DD`（日历星期几必须是周一） |
+| `terms[].weekStartDay` | `number` | 选填 | 每周首日：`1`（周一，默认可省略）或 `7`（周日，仅用于周日开头的学校） |
+| `terms[].startDate` | `string` | **必填** | 第 1 周起始日，`YYYY-MM-DD`（`weekStartDay` 为 `1`/省略时须为周一；为 `7` 时须为周日） |
 | `terms[].totalWeeks` | `number` | **必填** | 总周数，正整数 `>= 1`（无上限） |
 | `terms[].timeSlots` | `array` | **必填** | 该学期作息节次表，非空，按 `section` 从 `1` 连续递增 |
 | `timeSlots[].section` | `number` | **必填** | 节次序号：`1, 2, 3, ...`（从 1 开始连续无跳号） |
@@ -241,9 +243,12 @@ for idx, t in enumerate(terms, 1):
             assert tid.strip() not in seen_ids, f"termId 重复: {tid}"
             seen_ids.add(tid.strip())
     resolved_ids.add(tid.strip() if isinstance(tid, str) and tid.strip() else t["name"].strip())
+    wsd = t.get("weekStartDay", 1)
+    assert is_int(wsd) and wsd in (1, 7), f"第 {idx} 学期 weekStartDay 必须为 1 或 7"
     sd = t.get("startDate")
     assert isinstance(sd, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", sd), f"第 {idx} 学期 startDate 格式错误"
-    assert datetime.date.fromisoformat(sd).weekday() == 0, f"第 {idx} 学期 startDate ({sd}) 不是星期一"
+    expected_wd = 6 if wsd == 7 else 0
+    assert datetime.date.fromisoformat(sd).weekday() == expected_wd, f"第 {idx} 学期 startDate ({sd}) 与 weekStartDay={wsd} 不匹配"
     tw = t.get("totalWeeks")
     assert is_int(tw) and tw >= 1, f"第 {idx} 学期 totalWeeks 无效"
 
